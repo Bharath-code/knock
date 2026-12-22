@@ -579,7 +579,7 @@ const App = () => {
     <div className="min-h-dvh">
       <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:px-6">
-          <a href="/" className="mr-2 inline-flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-foreground no-underline hover:text-foreground">
+          <a href="/" aria-label="Doorbell" className="mr-2 inline-flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-foreground no-underline hover:text-foreground">
             <DoorClosed className="size-5 text-primary" aria-hidden />
             <span className="max-sm:hidden">Doorbell</span>
           </a>

@@ -73,7 +73,7 @@ export const ogSvg = (d: DoorView) => {
   const who = d.name || `@${d.handle}`;
   const body = wrap(d.kind === "profile" ? "Every knock gets an answer." : d.post, 32, 4);
   return frame(
-    `${text(110, 215, 34, "#6b655b", `${who} is asking`)}${body.map((l, i) => text(110, 300 + i * 62, 52, "#24211c", l)).join("")}${text(110, 530, 30, "#108846", `Answered within ${d.windowDays} days, guaranteed`)}`,
+    `${text(110, 215, 34, "#6b655b", `${who} is asking`)}${body.map((l, i) => text(110, 300 + i * 62, 52, "#24211c", l)).join("")}${text(110, 530, 30, "#108846", `Answers within ${d.windowDays} days`)}`,
   );
 };
 

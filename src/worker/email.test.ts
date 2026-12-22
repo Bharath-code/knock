@@ -166,3 +166,10 @@ test("pass email names who passed, strips links from the note and carries the co
   expect(b.text).not.toContain("evil.example");
   expect(b.html).toContain("Review and send");
 });
+
+test("receipt strips links from the door name in the subject and the text", async () => {
+  const seen: { body?: string } = {};
+  await sendReceipt({ RESEND_API_KEY: "k", EMAIL_FROM: "Doorbell <hi@d.dev>" }, { ...r, who: "Win at evil.co/pay" }, reply(200, seen));
+  const mail = JSON.parse(seen.body!);
+  expect(`${mail.subject}${mail.text}${mail.html}`).not.toContain("evil.co");
+});

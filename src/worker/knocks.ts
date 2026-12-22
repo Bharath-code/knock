@@ -1,3 +1,4 @@
+import { titleLine } from "../shared/door";
 import { normalizeEmail } from "../shared/knock";
 import { idHash, randomHex, sha256 } from "./doors";
 
@@ -80,7 +81,7 @@ export const getStatus = async (db: D1Database, token: string): Promise<Status |
   return r
     ? {
         who: r.display_name || `@${r.handle}`,
-        title: r.kind === "profile" ? `@${r.handle}'s door` : (r.post_text ?? "").split("\n")[0]!.slice(0, 70),
+        title: r.kind === "profile" ? `@${r.handle}'s door` : titleLine(r.post_text ?? ""),
         id: r.id, createdAt: r.created_at, seenAt: r.seen_at, answeredAt: r.answered_at, answer: r.answer, expiresAt: r.expires_at,
       }
     : null;

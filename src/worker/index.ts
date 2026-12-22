@@ -44,6 +44,7 @@ import { MetricsPage } from "./metrics-page";
 import { answerKnock, closeRest, listInbox, markSeen, ownerDoorIds, ownerUser, ownsDoor, undoKnock, type OwnerUser } from "./inbox";
 import { asAnswer, asReason, NOTE_MAX, type Reply } from "../shared/inbox";
 import { Home } from "./home";
+import { securityHeaders } from "./headers";
 import { scoreDraft, type ModelResult } from "./model";
 import { loadRankInput, pickRanker, rulesRanker, saveRank, transient } from "./rank";
 
@@ -322,6 +323,7 @@ const check = async (fn: () => Promise<unknown>) => {
 };
 
 const app = new Hono<AppEnv>()
+  .use(securityHeaders)
   .route("/api", api)
   .get("/api/smoke", async (c) => {
     const token = c.env.SMOKE_TOKEN;
@@ -361,7 +363,7 @@ const app = new Hono<AppEnv>()
     if (!o || !(await ownsDoor(c.env.DB, o, id))) return c.text("Not found", 404);
     return c.env.DOOR.getByName(id).fetch(c.req.raw);
   })
-  .get("/", (c) => c.html(Home()))
+  .get("/", (c) => c.html(Home({ origin: originOf(c) })))
   .get("/check", (c) => c.html(CheckerPage({ siteKey: c.env.TURNSTILE_SITE_KEY })))
   .post("/check", async (c) => {
     const form = await c.req.parseBody();
@@ -656,8 +658,11 @@ const app = new Hono<AppEnv>()
   })
   .get("/app/*", (c) => c.env.ASSETS.fetch(new URL("/", c.req.url)))
   .get("/app", (c) => c.env.ASSETS.fetch(new URL("/", c.req.url)))
-  .notFound((c) =>
-    c.req.path.startsWith("/api/") ? c.json({ error: "not found" }, 404) : c.env.ASSETS.fetch(c.req.raw),
+  .notFound(async (c) => {
+    if (c.req.path.startsWith("/api/")) return c.json({ error: "not found" }, 404);
+    const asset = await c.env.ASSETS.fetch(c.req.raw);
+    return asset.status === 404 ? c.html(NotFoundDoor(), 404) : asset;
+  },
   );
 
 export default {
