@@ -24,8 +24,9 @@ const links = (env: MailEnv, k?: string, own = true) => ({
 });
 
 // ponytail: Resend over plain fetch; swap this one function for another provider
-export const sendReceipt = async (env: MailEnv, r: Receipt, fetcher: typeof fetch = fetch): Promise<"sent" | "unconfigured"> => {
+export const sendReceipt = async (env: MailEnv, raw: Receipt, fetcher: typeof fetch = fetch): Promise<"sent" | "unconfigured"> => {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return "unconfigured";
+  const r = { ...raw, who: stripLinks(raw.who) };
   const res = await fetcher("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
@@ -33,7 +34,7 @@ export const sendReceipt = async (env: MailEnv, r: Receipt, fetcher: typeof fetc
       from: env.EMAIL_FROM,
       to: r.to,
       subject: `Your knock reached ${r.who}`,
-      html: await render(<ReceiptEmail who={stripLinks(r.who)} days={r.days} link={r.link} {...links(env, r.k)} />),
+      html: await render(<ReceiptEmail who={r.who} days={r.days} link={r.link} {...links(env, r.k)} />),
       text: `Your knock was delivered to ${r.who}.\n\nThey have promised an answer within ${r.days} days. Follow it here:\n${r.link}\n\nKeep this link private. Anyone with it can see the status.${talk(env)}${ownDoor(env, r.k)}`,
     }),
   });

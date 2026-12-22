@@ -47,7 +47,15 @@ export const slugify = (text: string, max = 40) => {
   return slug || "door";
 };
 
-export const replyLine = (url: string) => `DM me, or knock here for a guaranteed answer: ${url}`;
+export const replyLine = (url: string) => `DM me, or knock here and you'll hear back: ${url}`;
+
+// First line of a post, cut at a word so it never ends mid-word.
+export const titleLine = (post: string, max = 70) => {
+  const line = post.split("\n")[0]!.trim();
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max - 1);
+  return `${(/\s/.test(cut) ? cut.replace(/\s+\S*$/, "") : cut).trimEnd()}…`;
+};
 
 export const handleSchema = z
   .string()

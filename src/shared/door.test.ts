@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answerRate, createDoorSchema, pickTemplate, replyLine, slugify, type Template } from "./door";
+import { answerRate, createDoorSchema, pickTemplate, replyLine, slugify, titleLine, type Template } from "./door";
 
 const posts: [Template, string][] = [
   ["referral", "Hiring a Senior Backend Engineer (E5) in Hyderabad. Go experience needed. DM me."],
@@ -54,7 +54,7 @@ describe("slugify", () => {
 });
 
 test("reply line carries the link", () => {
-  expect(replyLine("https://x.dev/d/a")).toBe("DM me, or knock here for a guaranteed answer: https://x.dev/d/a");
+  expect(replyLine("https://x.dev/d/a")).toBe("DM me, or knock here and you'll hear back: https://x.dev/d/a");
 });
 
 describe("createDoorSchema", () => {
@@ -74,4 +74,11 @@ describe("createDoorSchema", () => {
 test("answer rate shows only from 5 knocks", () => {
   expect(answerRate(4, 4)).toBeNull();
   expect(answerRate(5, 4)).toBe(80);
+});
+
+test("a long title is cut at a word", () => {
+  const t = titleLine("We are hiring a senior backend engineer in Pune, please send your resume and work\nmore");
+  expect(t).toBe("We are hiring a senior backend engineer in Pune, please send your…");
+  expect(titleLine("Short post\nmore")).toBe("Short post");
+  expect(titleLine("x".repeat(90))).toHaveLength(70);
 });

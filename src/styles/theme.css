@@ -310,7 +310,38 @@
   }
 }
 
+/* Home hero. Base styles are the final frame; keyframes only say where each part starts, so reduced motion shows the end state. */
+@keyframes leaf-shut { from { transform: none; } }
+@keyframes wave { 0% { opacity: 0; } 30%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes press { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.9); } }
+
 @layer utilities {
+  .scene-leaf {
+    transform-box: fill-box;
+    transform-origin: 0 100%;
+    transform: scaleX(0.52) skewY(7deg);
+  }
+  .scene-bell {
+    transform-box: fill-box;
+    transform-origin: 50% 0;
+  }
+  .scene-wave {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .scene-in { animation: rise 500ms var(--ease-out) var(--at, 0s) both; }
+    .scene-leaf { animation: leaf-shut 900ms var(--ease-out) 2.6s both; }
+    .scene-bell { animation: ring 700ms var(--ease-out) 300ms; }
+    .scene-wave { animation: wave 900ms linear 300ms; }
+    .scene-press { animation: press 300ms var(--ease-out) 2.3s; }
+    @supports (animation-timeline: view()) {
+      .scene-list {
+        animation: rise linear both;
+        animation-timeline: view();
+        animation-range: entry calc(var(--i) * 15%) entry calc(70% + var(--i) * 15%);
+      }
+    }
+  }
   .animate-ring {
     transform-origin: 50% 0;
     animation: ring 700ms var(--ease-out);

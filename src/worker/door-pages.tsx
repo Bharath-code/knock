@@ -1,12 +1,13 @@
 /** @jsxImportSource hono/jsx */
 import type { Child } from "hono/jsx";
+import { raw } from "hono/html";
 import css from "../styles/theme.css?url";
 import { alert, button as btn, card, dot, hint, input, label, notice, pill } from "../shared/ui";
 import { RETAIN_DAYS } from "./retention";
 import { ownDoorPath, REF_LINE, STARTER, type Ref } from "../shared/growth";
 import { CHANGELOG } from "../shared/changelog";
 import { FAQ } from "../shared/faq";
-import { answerRate, defaultFields, replyLine, templates, WINDOWS, type Template } from "../shared/door";
+import { answerRate, defaultFields, replyLine, templates, titleLine, WINDOWS, type Template } from "../shared/door";
 import type { GalleryRow } from "./gallery";
 import type { DoorView, Owner } from "./doors";
 import { KnockFormView, StatusBody, type KnockForm } from "./knock-pages";
@@ -23,12 +24,15 @@ export const Mark = ({ class: cls = "text-brass" }: { class?: string }) => (
 
 const swapScript = `document.querySelectorAll('[data-use]').forEach(function(b){var t=document.getElementById(b.dataset.use),r=document.getElementById(b.dataset.from),old=null;b.hidden=false;b.addEventListener('click',function(){if(old===null){old=t.value;t.value=r.value;b.textContent='Undo';t.focus()}else{t.value=old;old=null;b.textContent='Use this version'}})})`;
 export const Shell = ({ title, description, head, wide, copy, swap, poweredBy, children }: { title: string; description: string; head?: Child; wide?: boolean; copy?: boolean; swap?: boolean; poweredBy?: { from: Ref; t?: string; k?: string }; children: Child }) => (
+  <>
+  {raw("<!DOCTYPE html>")}
   <html lang="en">
     <head>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>{title}</title>
       <meta name="description" content={description} />
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <link rel="stylesheet" href={css} />
       {head}
     </head>
@@ -39,8 +43,8 @@ export const Shell = ({ title, description, head, wide, copy, swap, poweredBy, c
             <Mark />Doorbell
           </a>
           <a href="/check" class={`${btn({ variant: "ghost" })} max-sm:hidden`}>DM checker</a>
-          <a href="/new" class={btn({ variant: "ghost" })}>Make a door</a>
-          <a href="/app" class={btn({ variant: "outline" })}>Inbox</a>
+          <a href="/app" class={btn({ variant: "ghost" })}>Inbox</a>
+          <a href="/new" class={btn({ variant: "outline" })}>Make a door</a>
         </div>
       </header>
       <main class={`relative isolate mx-auto w-full px-4 py-10 sm:px-6 sm:py-14 ${wide ? "max-w-5xl" : "max-w-2xl"}`}>{children}</main>
@@ -57,7 +61,9 @@ export const Shell = ({ title, description, head, wide, copy, swap, poweredBy, c
       <footer class={`${poweredBy ? "" : "mt-auto "}border-t border-line`}>
         <p class="mx-auto flex max-w-5xl flex-wrap justify-between gap-2 px-4 py-6 text-sm text-muted-foreground sm:px-6">
           <span>Doorbell. Every knock gets an answer.</span>
-          <span class="flex gap-4">
+          <span class="flex flex-wrap gap-x-4 gap-y-1">
+            <a href="/check" class="text-muted-foreground hover:text-foreground">DM checker</a>
+            <a href="/guides" class="text-muted-foreground hover:text-foreground">Guides</a>
             <a href="/feedback" class="text-muted-foreground hover:text-foreground">Talk to Bharath</a>
             <a href="/faq" class="text-muted-foreground hover:text-foreground">FAQ</a>
             <a href="/changelog" class="text-muted-foreground hover:text-foreground">Changelog</a>
@@ -69,6 +75,7 @@ export const Shell = ({ title, description, head, wide, copy, swap, poweredBy, c
       {swap && <script dangerouslySetInnerHTML={{ __html: swapScript }} />}
     </body>
   </html>
+  </>
 );
 
 const button = btn({ variant: "default", size: "lg" });
@@ -98,7 +105,7 @@ export const NewDoorPage = ({ owner, siteKey, post, handle = "", name = "", temp
   return (
     <Shell
       title="Make a door | Doorbell"
-      description="Paste your post. Get a door link that guarantees every sender an answer."
+      description="Paste your post. Get one link where people answer your questions and hear back from you."
       head={siteKey && <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />}
     >
       <p class="sr-only">Step {step2 ? 2 : 1} of 2</p>
@@ -180,7 +187,7 @@ export const NewDoorPage = ({ owner, siteKey, post, handle = "", name = "", temp
   );
 };
 
-export const doorTitle = (d: DoorView) => (d.kind === "profile" ? `Ask @${d.handle}` : d.post.split(/\n/)[0]!.slice(0, 70));
+export const doorTitle = (d: DoorView) => (d.kind === "profile" ? `Ask @${d.handle}` : titleLine(d.post));
 
 export const DoorPage = ({ door, url, made, siteKey, source = "bio", form }: { door: DoorView; url: string; made: boolean; siteKey?: string; source?: string; form?: KnockForm }) => {
   const rate = answerRate(door.knocks, door.answered);
@@ -219,6 +226,7 @@ export const DoorPage = ({ door, url, made, siteKey, source = "bio", form }: { d
             <input id="reply" readonly value={door.kind === "profile" ? `${url}?s=bio` : replyLine(`${url}?s=reply`)} class={`${input} font-mono text-sm`} />
             <button type="button" data-copy="reply" class={btn({ variant: "default" })}>Copy</button>
           </div>
+          <p class={hint}>Knocks land in your <a href="/app">inbox</a>. Add your email in <a href="/app/settings">Settings</a> to get a daily summary of new ones.</p>
         </section>
       )}
       <div class="flex items-center gap-3">
@@ -243,7 +251,7 @@ export const DoorPage = ({ door, url, made, siteKey, source = "bio", form }: { d
           </svg>
           </span>
           <div class="min-w-0 flex-1">
-            <p class="font-medium">Every knock is answered within {door.windowDays} days.</p>
+            <p class="font-medium">You'll hear back within {door.windowDays} days.</p>
             {rate !== null ? (
               <>
                 <div class="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${rate}% answered in time`}>
@@ -252,7 +260,7 @@ export const DoorPage = ({ door, url, made, siteKey, source = "bio", form }: { d
                 <p class="mt-2 text-sm text-muted-foreground tabular">{rate}% answered in time across {door.knocks} knocks.</p>
               </>
             ) : (
-              <p class="mt-0.5 text-sm text-muted-foreground">Yes, not now, or no. Never silence.</p>
+              <p class="mt-0.5 text-sm text-muted-foreground">Yes, not now, or no. If time runs out, you are told.</p>
             )}
           </div>
         </div>
@@ -278,7 +286,7 @@ export const ExamplePage = () => (
       <p class="mt-2 whitespace-pre-line">I'm hiring a backend engineer in Hyderabad. Knock with your work and why you're a fit, and I'll answer every request.</p>
       <div class="mt-5 flex items-center gap-3 rounded-lg bg-yes-soft px-4 py-3 ring-1 ring-inset ring-yes/25">
         <span class={dot("yes")} aria-hidden="true" />
-        <p class="text-sm font-medium">Every knock is answered within 7 days.</p>
+        <p class="text-sm font-medium">You'll hear back within 7 days.</p>
       </div>
     </section>
     <h2 class="mt-10 text-xl">What a knock looks like in your inbox</h2>
@@ -300,9 +308,9 @@ export const ExamplePage = () => (
 );
 
 export const NotFoundDoor = () => (
-  <Shell title="No such door | Doorbell" description="This door does not exist.">
-    <h1 class="text-3xl">No such door</h1>
-    <p class="mt-3 text-lg text-muted-foreground">Check the link, or make your own.</p>
+  <Shell title="Nothing here | Doorbell" description="This page or door does not exist.">
+    <h1 class="text-3xl">Nothing at this address</h1>
+    <p class="mt-3 text-lg text-muted-foreground">The link may be wrong, or the door has closed. Check it, or make your own.</p>
     <a href="/new" class={`mt-6 ${button}`}>Make a door</a>
   </Shell>
 );
