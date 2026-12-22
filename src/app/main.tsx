@@ -1,18 +1,24 @@
 import { cn } from "cn";
-import { hc } from "hono/client";
-import { Bell, CheckCheck, DoorClosed, ExternalLink, Inbox as InboxIcon, LogOut, Settings as SettingsIcon, MessageCircle } from "lucide-react";
-import { StrictMode, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { ArrowRight, Bell, Check, CheckCheck, ChevronDown, CircleUser, Clock, Copy, DoorClosed, ExternalLink, History as HistoryIcon, Inbox as InboxIcon, LogOut, MessageCircle, Plus, Settings as SettingsIcon, X } from "lucide-react";
+import { StrictMode, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { closureMessage } from "../shared/closure";
 import { splitAround } from "../shared/chips";
-import { CLOSE_MESSAGE, keyAction, minutesTaken, MOMENT_MIN, NOTE_MAX, REASONS, POLL_MS, safeProof, popUndo, pushUndo, sortCards, swipeAnswer, UNDO_MS, type UndoEntry, type InboxAnswer, type InboxCard, type Reason } from "../shared/inbox";
+import { replyLine } from "../shared/door";
+import { CLOSE_MESSAGE, keyAction, minutesTaken, MOMENT_MIN, NOTE_MAX, REASONS, POLL_MS, safeProof, popUndo, pushUndo, sortCards, swipeAnswer, UNDO_MS, type UndoEntry, type InboxAnswer, type InboxCard, type MyDoor, type Reason } from "../shared/inbox";
 import type { Pool } from "../shared/codes";
-import { dot, pill, raised, type Tone } from "../shared/ui";
-import type { Api } from "../worker";
+import { dot, notice, pill, raised, type Tone } from "../shared/ui";
+import { Doors } from "./doors";
+import { History } from "./history";
+import { api, Blank, copy, doorUrl, errorOf, fail, useBusy } from "./lib";
+import { Settings, type Account } from "./settings";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./ui/alert-dialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Input } from "./ui/input";
 import { Kbd } from "./ui/kbd";
 import { Label } from "./ui/label";
@@ -20,16 +26,17 @@ import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 import { Skeleton } from "./ui/skeleton";
 import { Toaster } from "./ui/sonner";
 import { Spinner } from "./ui/spinner";
-import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 import "../styles/theme.css";
 
-const api = hc<Api>("/api");
 const LABEL: Record<InboxAnswer | "pass", string> = { yes: "Yes", later: "Not now", no: "No", pass: "Pass" };
 const KEY: Record<InboxAnswer, string> = { yes: "Y", later: "L", no: "N" };
 const TONE: Record<InboxAnswer, Tone> = { yes: "yes", later: "later", no: "no" };
+const ICON = { yes: Check, later: Clock, no: X };
+const LEAVE: Record<InboxAnswer | "pass", string> = { yes: "slide-out-to-right-full", no: "slide-out-to-left-full", later: "slide-out-to-top-1/2", pass: "slide-out-to-bottom-1/2" };
 const DAY = 86_400_000;
-const fail = (m: string) => toast.error(m);
+const SCREENS = [["inbox", "/app", "Inbox", InboxIcon], ["doors", "/app/doors", "Doors", DoorClosed], ["history", "/app/history", "History", HistoryIcon], ["settings", "/app/settings", "Settings", SettingsIcon]] as const;
+type Draft = { reason?: Reason; note: string };
 
 const due = (at: number) => {
   const d = Math.ceil((at - Date.now()) / DAY);
@@ -62,17 +69,19 @@ const Card = ({ c, onAnswer }: { c: InboxCard; onAnswer: (a: InboxAnswer) => voi
     if (a) onAnswer(a);
   };
   const proof = safeProof(c.proof);
+  const leaning = swipeAnswer(drag[0], drag[1]);
   const [pick, setPick] = useState<number | null>(null);
   const quote = pick === null ? null : (c.chips[pick]?.quote ?? null);
   return (
     <article
-      className={cn(raised, "animate-rise touch-pan-y p-5 select-none sm:p-6", !start.current && "transition-transform duration-(--d-base) ease-out")}
+      className={cn(raised, "relative animate-rise touch-pan-y p-5 select-none sm:p-6", !start.current && "transition-transform duration-(--d-base) ease-out")}
       style={{ transform: `translate(${drag[0]}px, ${Math.min(drag[1], 0)}px) rotate(${drag[0] / 24}deg)` }}
       onPointerDown={(e) => { if ((e.target as Element).closest("a, button")) return; start.current = [e.clientX, e.clientY]; e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => start.current && setDrag([e.clientX - start.current[0], e.clientY - start.current[1]])}
       onPointerUp={end}
       onPointerCancel={() => { start.current = null; setDrag([0, 0]); }}
     >
+      {leaning && <p aria-hidden className={cn(pill(TONE[leaning]), "absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 text-sm shadow-e-2")}>{LABEL[leaning]}</p>}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className="inline-flex min-w-0 items-center gap-1.5 font-mono text-xs text-muted-foreground"><DoorClosed className="size-3.5 shrink-0 text-primary" aria-hidden /><span className="truncate">{c.door}</span></p>
         <p className="flex items-center gap-3 text-xs text-muted-foreground"><Fit fit={c.fit} /><span className="tabular">{due(c.expiresAt)}</span></p>
@@ -97,7 +106,7 @@ const Card = ({ c, onAnswer }: { c: InboxCard; onAnswer: (a: InboxAnswer) => voi
       {c.answers.length > 0 && (
         <dl className="mt-5 grid gap-px overflow-hidden rounded-lg bg-border text-sm ring-1 ring-border">
           {c.answers.map((x) => (
-            <div key={x.q} className="bg-muted/50 px-4 py-3 dark:bg-muted/30"><dt className="text-xs font-medium text-muted-foreground">{x.q}</dt><dd className="mt-0.5 break-words font-medium"><Marked text={x.a} quote={quote} /></dd></div>
+            <div key={x.q} className="bg-muted px-4 py-3"><dt className="text-xs font-medium text-muted-foreground">{x.q}</dt><dd className="mt-0.5 break-words font-medium"><Marked text={x.a} quote={quote} /></dd></div>
           ))}
         </dl>
       )}
@@ -117,35 +126,21 @@ const Card = ({ c, onAnswer }: { c: InboxCard; onAnswer: (a: InboxAnswer) => voi
   );
 };
 
-const Section = ({ title, desc, children }: { title: string; desc: string; children: ReactNode }) => (
-  <section className="grid gap-4 py-5 sm:grid-cols-[minmax(0,13rem)_1fr] sm:gap-8">
-    <div className="sm:pt-5">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{desc}</p>
-    </div>
-    <div className={cn(raised, "min-w-0 space-y-3 p-5")}>{children}</div>
-  </section>
-);
-
-const Field = ({ id, label, children }: { id: string; label: ReactNode; children: ReactNode }) => (
-  <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label>{children}</div>
-);
-
 const App = () => {
   const [path, setPath] = useState(location.pathname);
   const [cards, setCards] = useState<InboxCard[] | null>(null);
   const [i, setI] = useState(0);
   const [gate, setGate] = useState(false);
-  const [reason, setReason] = useState<Reason | undefined>();
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [booking, setBooking] = useState("");
-  const [account, setAccount] = useState<{ email: string | null; handle: string | null; digest: boolean } | null>(null);
-  const [emailIn, setEmailIn] = useState("");
+  // Keyed by knock, so a note written for one sender can never go to another.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [extra, setExtra] = useState(false);
+  const [leaving, setLeaving] = useState<{ card: InboxCard; a: InboxAnswer | "pass" } | null>(null);
+  const { busy, run } = useBusy();
+  const [booking, setBooking] = useState<string | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [pools, setPools] = useState<Pool[]>([]);
-  const [badges, setBadges] = useState<{ doorId: string; slug: string; handle: string | null; optin: boolean; listed: boolean; pct: number | null; days: number; shown: boolean }[]>([]);
-  const [poolDoor, setPoolDoor] = useState("");
-  const [codeText, setCodeText] = useState("");
+  const [doors, setDoors] = useState<MyDoor[] | null>(null);
+  const [doorsFailed, setDoorsFailed] = useState(false);
   const streak = useRef({ n: 0, t0: 0 });
   const [moment, setMoment] = useState<{ n: number; m: number } | null>(null);
   const undo = useRef<UndoEntry<{ card: InboxCard; index: number; a: InboxAnswer | "pass" }>[]>([]);
@@ -155,7 +150,16 @@ const App = () => {
   const [passNote, setPassNote] = useState("");
   const [ring, setRing] = useState(0);
   const [news, setNews] = useState(0);
-  const settings = path.startsWith("/app/settings");
+  const screen = SCREENS.find(([, p]) => p !== "/app" && path.startsWith(p))?.[0] ?? "inbox";
+  // Knocks fetched while nobody is looking at the inbox must not count as seen, or their senders and the new-knock email are told they were.
+  const away = useRef(false);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const wake = useRef(() => {});
+  const fetchInbox = useCallback(() => {
+    away.current = document.hidden || screenRef.current !== "inbox";
+    return api.inbox.$get(undefined, away.current ? { headers: { "x-peek": "1" } } : undefined);
+  }, []);
 
   useEffect(() => {
     const f = () => setPath(location.pathname);
@@ -169,18 +173,12 @@ const App = () => {
   }, []);
   const go = (p: string) => (e: MouseEvent) => { e.preventDefault(); navigate(p); };
 
-  const run = async (k: string, fn: () => Promise<unknown>) => {
-    setBusy(k);
-    try { await fn(); } finally { setBusy(null); }
-  };
-  const Busy = ({ k }: { k: string }) => (busy === k ? <Spinner /> : null);
-
   useEffect(() => {
-    api.inbox.$get().then(async (r) => {
+    fetchInbox().then(async (r) => {
       if (r.status === 401) return setGate(true);
       setCards((await r.json()) as InboxCard[]);
     }).catch(() => fail("Couldn't load your inbox. Check your connection and reload."));
-  }, []);
+  }, [fetchInbox]);
 
   useEffect(() => {
     api.inbox.booking.$get().then(async (r) => r.ok && setBooking((await r.json()).url ?? "")).catch(() => {});
@@ -192,68 +190,25 @@ const App = () => {
     if (tz) api.inbox.prefs.$put({ json: { tz } }).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    api.inbox.badges.$get().then(async (r) => r.ok && setBadges(await r.json())).catch(() => {});
+  const loadDoors = useCallback(async () => {
+    const r = await api.inbox["my-doors"].$get().catch(() => null);
+    setDoorsFailed(!r?.ok);
+    if (r?.ok) setDoors(await r.json());
   }, []);
+  useEffect(() => { void loadDoors(); }, [loadDoors]);
 
-  const setListedOn = (doorId: string, on: boolean) => run(`listed-${doorId}`, async () => {
-    const r = await api.inbox.listed[":doorId"].$put({ param: { doorId }, json: { on } }).catch(() => null);
-    if (!r?.ok) return fail("Couldn't save the listing setting.");
-    const list = await api.inbox.badges.$get().then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    if (list) setBadges(list);
-    toast.success(on ? "Listed once you qualify." : "Unlisted.");
-  });
-  const setBadgeOn = (doorId: string, on: boolean) => run(`badge-${doorId}`, async () => {
-    const r = await api.inbox.badges[":doorId"].$put({ param: { doorId }, json: { on } }).catch(() => null);
-    if (!r?.ok) return fail("Couldn't save the badge setting.");
-    const list = await api.inbox.badges.$get().then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    if (list) setBadges(list);
-    toast.success(on ? "Badge on. It appears once you qualify." : "Badge off.");
-  });
-
-  const setDigest = (on: boolean) => run("digest", async () => {
-    const r = await api.inbox.prefs.$put({ json: { digest: on } }).catch(() => null);
-    if (!r?.ok) return fail("Couldn't save your digest setting.");
-    setAccount((a) => a && { ...a, digest: on });
-    toast.success(on ? "Daily digest on. It arrives around 8:00 your time on days with new knocks." : "Daily digest off.");
-  });
-
-  const signOut = (all: boolean) => run(all ? "out-all" : "out", async () => {
-    const r = await api.inbox.signout.$post({ json: { all } }).catch(() => null);
-    if (!r?.ok) return fail(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't sign you out.");
+  const signOut = () => run("out", async () => {
+    const r = await api.inbox.signout.$post({ json: { all: false } }).catch(() => null);
+    if (!r?.ok) return fail(await errorOf(r, "Couldn't sign you out."));
     location.href = "/signin";
-  });
-
-  const sendEmail = () => run("email", async () => {
-    const r = await api.inbox.email.$post({ json: { email: emailIn } }).catch(() => null);
-    if (!r?.ok) return fail(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't send the link.");
-    toast.success("Check your email and open the link to confirm it.");
   });
 
   const loadPools = useCallback(async () => {
     const r = await api.inbox.codes.$get().catch(() => null);
     if (!r?.ok) return;
-    const p = (await r.json()) as Pool[];
-    setPools(p);
-    setPoolDoor((d) => d || p[0]?.doorId || "");
+    setPools((await r.json()) as Pool[]);
   }, []);
   useEffect(() => { void loadPools(); }, [loadPools]);
-
-  const addCodes = () => run("codes", async () => {
-    const r = await api.inbox.codes.$post({ json: { doorId: poolDoor, text: codeText } }).catch(() => null);
-    const body = (await r?.json().catch(() => null)) as { added?: number; skipped?: number; error?: string } | null;
-    if (!r?.ok) return fail(body?.error ?? "Couldn't save your codes.");
-    setCodeText("");
-    toast.success(`Added ${body?.added ?? 0} ${body?.added === 1 ? "code" : "codes"}${body?.skipped ? `, skipped ${body.skipped} already in the pool` : ""}.`);
-    void loadPools();
-  });
-
-  const saveBooking = () => run("booking", async () => {
-    const r = await api.inbox.booking.$put({ json: { url: booking } }).catch(() => null);
-    if (!r?.ok) return fail(r?.status === 400 ? "Use an https link on cal.com or calendly.com." : "Couldn't save your booking link.");
-    setBooking((await r.json()).url ?? "");
-    toast.success(booking.trim() ? "Booking link saved. Senders you say Yes to will get it." : "Booking link removed.");
-  });
 
   const cardsRef = useRef<InboxCard[]>([]);
   const iRef = useRef(0);
@@ -275,7 +230,7 @@ const App = () => {
       try {
         do {
           again = false;
-          const r = await api.inbox.$get().catch(() => null);
+          const r = await fetchInbox().catch(() => null);
           if (!r?.ok || stop) return;
           const cur = cardsRef.current;
           const server = new Map(((await r.json()) as InboxCard[]).map((c) => [c.id, c]));
@@ -304,6 +259,9 @@ const App = () => {
       ws.onmessage = () => void refresh();
       ws.onclose = ws.onerror = () => { if (socks.get(id) === ws) socks.delete(id); };
     };
+    const back = () => { if (away.current && !document.hidden && screenRef.current === "inbox") void refresh(); };
+    wake.current = back;
+    document.addEventListener("visibilitychange", back);
     let first = true;
     const tick = async () => {
       const r = await api.inbox.doors.$get().catch(() => null);
@@ -315,8 +273,9 @@ const App = () => {
     };
     void tick();
     const timer = setInterval(() => void tick(), POLL_MS);
-    return () => { stop = true; clearInterval(timer); socks.forEach((w) => w.close()); };
-  }, [loaded]);
+    return () => { stop = true; document.removeEventListener("visibilitychange", back); clearInterval(timer); socks.forEach((w) => w.close()); };
+  }, [loaded, fetchInbox]);
+  useEffect(() => wake.current(), [screen]);
 
   // Read from a ref so the toast's Undo button and the U key always see the latest answer.
   const undoLast = useCallback(async () => {
@@ -335,14 +294,13 @@ const App = () => {
   const answer = useCallback(async (a: InboxAnswer) => {
     const card = cards?.[i];
     if (!card) return;
-    const extra = { reason, note: note.trim() || undefined };
+    const d = drafts[card.id];
     const started = Date.now();
-    setReason(undefined);
-    setNote("");
     answered.current.add(card.id);
+    setLeaving({ card, a });
     setCards((cs) => cs!.filter((x) => x.id !== card.id));
     setI((n) => Math.max(0, Math.min(n, (cards?.length ?? 1) - 2)));
-    const r = await api.inbox[":id"].answer.$post({ param: { id: card.id }, json: { answer: a, ...extra } }).catch(() => null);
+    const r = await api.inbox[":id"].answer.$post({ param: { id: card.id }, json: { answer: a, reason: d?.reason, note: d?.note.trim() || undefined } }).catch(() => null);
     if (r?.ok) {
       const { code } = (await r.json()) as { code?: string };
       if (code === "empty") toast.warning("That door is out of invite codes. The sender gets your booking link instead.", { duration: 10_000, action: { label: "Add codes", onClick: () => navigate("/app/settings") } });
@@ -360,21 +318,25 @@ const App = () => {
     }
     answered.current.delete(card.id);
     setCards((cs) => [...cs!.slice(0, i), card, ...cs!.slice(i)]);
-    setReason(extra.reason);
-    setNote(extra.note ?? "");
+    setLeaving(null);
     fail(r?.status === 409 ? "That knock was already answered." : "Couldn't save your answer. Try again.");
-  }, [cards, i, reason, note, loadPools, undoLast, navigate]);
+  }, [cards, i, drafts, loadPools, undoLast, navigate]);
+
+  // Closing always clears the form, so nothing typed for one knock is waiting under the next.
+  const showPass = useCallback((open: boolean) => {
+    setPassOpen(open);
+    if (!open) { setPassDoor(""); setPassLink(""); setPassNote(""); }
+  }, []);
 
   const passCard = useCallback(async () => {
     const card = cards?.[i];
+    const from = { door: passDoor, link: passLink };
     const to = (passDoor || passLink).trim();
     if (!card || !to) return;
     const text = passNote.trim();
-    setPassOpen(false);
-    setPassDoor("");
-    setPassNote("");
-    setPassLink("");
+    showPass(false);
     answered.current.add(card.id);
+    setLeaving({ card, a: "pass" });
     setCards((cs) => cs!.filter((x) => x.id !== card.id));
     setI((n) => Math.max(0, Math.min(n, (cards?.length ?? 1) - 2)));
     const r = await api.inbox[":id"].pass.$post({ param: { id: card.id }, json: { to, note: text } }).catch(() => null);
@@ -385,9 +347,14 @@ const App = () => {
     }
     answered.current.delete(card.id);
     setCards((cs) => [...cs!.slice(0, i), card, ...cs!.slice(i)]);
+    setLeaving(null);
+    setI(i);
+    setPassDoor(from.door);
+    setPassLink(from.link);
     setPassNote(text);
-    fail(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't pass this knock. Try again.");
-  }, [cards, i, passDoor, passLink, passNote, undoLast]);
+    setPassOpen(true);
+    fail(await errorOf(r, "Couldn't pass this knock. Try again."));
+  }, [cards, i, passDoor, passLink, passNote, undoLast, showPass]);
 
   const closeRest = () => run("close", async () => {
     const r = await api.inbox["close-rest"].$post().catch(() => null);
@@ -401,21 +368,36 @@ const App = () => {
   });
 
   useEffect(() => {
-    if (settings) return;
+    if (screen !== "inbox") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as Element | null)?.closest?.("input, textarea, select, [role=dialog], [role=alertdialog]")) return;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element | null)?.closest?.("input, textarea, select, [role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
       const k = keyAction(e.key);
+      const at = cards?.[i];
       if (!k) return;
       if (k.type === "move") setI((n) => Math.max(0, Math.min(n + k.by, (cards?.length ?? 1) - 1)));
       else if (k.type === "answer") void answer(k.answer);
-      else void undoLast();
+      else if (k.type === "undo") void undoLast();
+      else if (k.type === "pass" && at) { e.preventDefault(); showPass(true); }
+      else if (k.type === "proof" && safeProof(at?.proof ?? null)) window.open(safeProof(at!.proof)!, "_blank", "noopener,noreferrer");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cards, answer, undoLast, settings]);
+  }, [cards, i, answer, undoLast, showPass, screen]);
+
+  // On a timer, not animationend: after the last card nothing is drawn, and a leftover would replay over the next knock.
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => setLeaving(null), 300);
+    return () => clearTimeout(t);
+  }, [leaving]);
 
   const card = cards?.[i];
   const open = cards?.length ?? 0;
+  const draft: Draft = (card && drafts[card.id]) || { note: "" };
+  const setDraft = (d: Partial<Draft>) => card && setDrafts((all) => ({ ...all, [card.id]: { ...draft, ...d } }));
+  const openDoors = doors?.filter((d) => d.open) ?? [];
+  const share = openDoors.find((d) => !d.profile) ?? openDoors[0];
+  const hasCode = !!card && pools.some((p) => p.free > 0 && (p.slug === "profile" ? "Your door" : p.slug) === card.door);
   useEffect(() => {
     document.title = news > 0 ? `(${news}) Doorbell` : "Doorbell";
     if (news === 0) return;
@@ -426,19 +408,14 @@ const App = () => {
   useEffect(() => {
     if (card && moment) { setMoment(null); streak.current = { n: 0, t0: 0 }; }
   }, [card, moment]);
-  const tab = "inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground no-underline transition-[background-color,box-shadow,color] duration-(--d-fast) hover:bg-card/70 hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-e-2 sm:h-9";
+  const tab = "inline-flex h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground no-underline transition-[background-color,box-shadow,color] duration-(--d-fast) hover:bg-card/70 hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-e-2 sm:h-9";
 
   const inbox = gate ? (
-    <div className="mx-auto max-w-md px-4 py-20 text-center">
-      <span className="mx-auto grid size-12 place-content-center rounded-xl bg-button-primary"><DoorClosed className="size-6 text-primary-foreground" aria-hidden /></span>
-      <h1 className="mt-4 text-2xl">No inbox on this device</h1>
-      <p className="mt-2 text-muted-foreground">Make a door to start getting knocks, or sign in if you already have one.</p>
-      <div className="mt-6 flex justify-center gap-3">
-        <Button asChild><a href="/new">Make a door</a></Button>
-        <Button asChild variant="outline"><a href="/signin">Sign in</a></Button>
-        <Button asChild variant="ghost"><a href="/example">See an example</a></Button>
-      </div>
-    </div>
+    <Blank h1 icon={<DoorClosed aria-hidden />} title="No inbox on this device" actions={<>
+      <Button asChild><a href="/new">Make a door</a></Button>
+      <Button asChild variant="outline"><a href="/signin">Sign in</a></Button>
+      <Button asChild variant="ghost"><a href="/example">See an example</a></Button>
+    </>}>Make a door to start getting knocks, or sign in if you already have one.</Blank>
   ) : cards === null ? (
     <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[20rem_1fr] lg:py-10" aria-busy="true">
       <div className="hidden space-y-2 lg:block">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-16" />)}</div>
@@ -456,12 +433,12 @@ const App = () => {
       </div>
     </div>
   ) : !card ? (
-    <div className="mx-auto max-w-md px-4 py-20 text-center">
-      <span className={cn(raised, "mx-auto grid size-12 place-content-center rounded-xl")}><InboxIcon className="size-6 text-primary" aria-hidden /></span>
-      <h1 className="mt-4 text-2xl">{answered.current.size ? "All answered" : "No knocks yet"}</h1>
-      <p className="mt-2 text-muted-foreground">Post your door link as the first reply under your post. New knocks show up here live.</p>
-      <Button asChild variant="outline" className="mt-6"><a href="/example">See what a knock looks like</a></Button>
-    </div>
+    <Blank h1 icon={<InboxIcon aria-hidden />} title={answered.current.size ? "All answered" : "No knocks waiting"} actions={share ? <>
+      <Button onClick={() => void copy(replyLine(`${doorUrl(share)}?s=reply`), "Reply line copied. Paste it under your post.")}><Copy aria-hidden />Copy reply line</Button>
+      <Button asChild variant="outline"><a href="/app/doors" onClick={go("/app/doors")}>See your doors</a></Button>
+    </> : doors ? <Button asChild><a href="/new"><Plus aria-hidden />Make a door</a></Button> : undefined}>
+      {share ? <>Paste your link for <strong className="font-medium text-foreground">{share.name}</strong> as the first reply under your post. New knocks show up here live.</> : doors ? "You have no open door. Make one for your next post." : "New knocks show up here live."}
+    </Blank>
   ) : (
     <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[20rem_minmax(0,1fr)] lg:py-10">
       <aside className="hidden lg:block" aria-label="Open knocks">
@@ -487,18 +464,65 @@ const App = () => {
       </aside>
 
       <div className="mx-auto w-full max-w-2xl">
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-center justify-between">
           <h1 className="text-2xl">Inbox</h1>
-          <p className="text-sm text-muted-foreground tabular" aria-live="polite">{i + 1} of {open}</p>
+          <div className="flex items-center gap-1">
+            <p className="text-sm text-muted-foreground tabular" aria-live="polite">{i + 1} of {open}</p>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="ghost" className="-mr-3" disabled={busy === "close"}>{busy === "close" && <Spinner />}Close all</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Close {open} open {open === 1 ? "knock" : "knocks"}?</AlertDialogTitle>
+                  <AlertDialogDescription>Each sender gets this message by email. This can't be undone.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <blockquote className="rounded-md bg-muted px-4 py-3 text-sm">{CLOSE_MESSAGE}</blockquote>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction variant="destructive" onClick={() => void closeRest()}>Close all</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         </div>
-        <div className="mt-4"><Card key={card.id} c={card} onAnswer={answer} /></div>
+        <div className="relative mt-2">
+          <Card key={card.id} c={card} onAnswer={answer} />
+          {leaving && leaving.card.id !== card.id && (
+            <div key={leaving.card.id} inert aria-hidden className={cn("pointer-events-none absolute inset-x-0 top-0 z-10 animate-out fade-out fill-mode-forwards duration-300 motion-reduce:hidden [&>article]:animate-none", LEAVE[leaving.a])}>
+              <Card c={leaving.card} onAnswer={() => {}} />
+            </div>
+          )}
+        </div>
 
-        <div className={cn(raised, "mt-4 space-y-5 p-5 sm:p-6")}>
+        <div className="sticky bottom-3 z-10 mt-4 grid grid-cols-3 gap-1.5 rounded-xl bg-card/90 p-1.5 shadow-e-3 backdrop-blur-md">
+          {(["no", "later", "yes"] as const).map((a) => {
+            const Icon = ICON[a];
+            return (
+            <Button key={a} variant={a === "yes" ? "default" : "ghost"} className={cn("rounded-lg", a === "no" && "text-foreground hover:bg-no-soft hover:text-no-ink", a === "later" && "text-foreground hover:bg-later-soft hover:text-later-ink")} onClick={() => void answer(a)}>
+              <Icon aria-hidden className={cn(a === "no" && "text-destructive", a === "later" && "text-later")} />
+              {LABEL[a]}
+              <Kbd className={cn("max-sm:hidden", a === "yes" && "bg-primary-foreground/20 text-primary-foreground")} aria-hidden>{KEY[a]}</Kbd>
+            </Button>
+            );
+          })}
+        </div>
+        {booking === "" && !hasCode && !draft.note.trim() && (
+          <p className="mt-3 text-sm text-muted-foreground">A Yes has no next step for the sender yet. <a href="/app/settings" onClick={go("/app/settings")}>Add a booking link</a> or write a message.</p>
+        )}
+        <Collapsible open={extra} onOpenChange={setExtra} className="mt-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" className="group -ml-3"><ChevronDown aria-hidden className="transition-transform duration-(--d-base) group-data-[state=open]:rotate-180" />Add a reason or message{(draft.reason || draft.note.trim()) && <><span aria-hidden className={dot("brand")} /><span className="sr-only">, added</span></>}</Button>
+            </CollapsibleTrigger>
+            <Button variant="ghost" className="-mr-3 max-sm:-ml-3" onClick={() => showPass(true)}>Pass to a better door<ArrowRight aria-hidden /></Button>
+          </div>
+          <CollapsibleContent className={cn(raised, "mt-3 space-y-5 p-5 sm:p-6")}>
           <fieldset>
-            <legend className="text-sm font-medium">Reason <span className="font-normal text-muted-foreground">(optional)</span></legend>
+            <legend className="text-sm font-medium">Reason</legend>
             <div className="mt-2 flex flex-wrap gap-2">
               {(Object.keys(REASONS) as Reason[]).map((r) => (
-                <Button key={r} type="button" size="sm" variant="outline" aria-pressed={reason === r} onClick={() => setReason(reason === r ? undefined : r)}
+                <Button key={r} type="button" size="sm" variant="outline" aria-pressed={draft.reason === r} onClick={() => setDraft({ reason: draft.reason === r ? undefined : r })}
                   className="rounded-full text-muted-foreground aria-pressed:border-primary/40 aria-pressed:bg-brass-soft aria-pressed:text-brass-ink">
                   {REASONS[r]}
                 </Button>
@@ -507,10 +531,10 @@ const App = () => {
           </fieldset>
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
-              <Label htmlFor="note">Message to sender <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <span className="font-mono text-xs text-muted-foreground tabular">{note.length}/{NOTE_MAX}</span>
+              <Label htmlFor="note">Message to sender</Label>
+              <span className="font-mono text-xs text-muted-foreground tabular">{draft.note.length}/{NOTE_MAX}</span>
             </div>
-            <Textarea id="note" value={note} maxLength={NOTE_MAX} rows={2} placeholder="Leave empty to send the default" onChange={(e) => setNote(e.target.value)} />
+            <Textarea id="note" value={draft.note} maxLength={NOTE_MAX} rows={2} placeholder="Leave empty to send the default" onChange={(e) => setDraft({ note: e.target.value })} />
             <details className="pt-1 text-sm">
               <summary className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground">See the default messages</summary>
               <dl className="mt-2 space-y-2 text-muted-foreground">
@@ -519,32 +543,21 @@ const App = () => {
               </dl>
             </details>
           </div>
-        </div>
-        <div className="sticky bottom-3 z-10 mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-card/90 p-1.5 shadow-e-3 backdrop-blur-md">
-          {(["no", "later", "yes"] as const).map((a) => (
-            <Button key={a} variant={a === "yes" ? "default" : "ghost"} className={cn("rounded-lg", a === "no" && "text-foreground hover:bg-no-soft hover:text-no-ink", a === "later" && "text-foreground hover:bg-later-soft hover:text-later-ink")} onClick={() => void answer(a)}>
-              {a !== "yes" && <span aria-hidden className={dot(TONE[a])} />}
-              {LABEL[a]}
-              <Kbd className={cn("max-sm:hidden", a === "yes" && "bg-primary-foreground/20 text-primary-foreground")} aria-hidden>{KEY[a]}</Kbd>
-            </Button>
-          ))}
-        </div>
-        <AlertDialog open={passOpen} onOpenChange={setPassOpen}>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" className="mt-3 w-full">Pass to a better door</Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Pass to a better door</AlertDialogTitle>
-              <AlertDialogDescription>The sender gets an email and nothing is shared with the other door until they tap to confirm. You will not answer this knock again.</AlertDialogDescription>
-            </AlertDialogHeader>
+          </CollapsibleContent>
+        </Collapsible>
+        <Dialog open={passOpen} onOpenChange={showPass}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Pass to a better door</DialogTitle>
+              <DialogDescription>The sender gets an email and nothing is shared with the other door until they tap to confirm. You will not answer this knock again.</DialogDescription>
+            </DialogHeader>
             <div className="space-y-4">
-              {badges.length > 0 && (
+              {openDoors.length > 0 && (
                 <div className="space-y-1.5">
                   <Label htmlFor="pass-door">One of your doors</Label>
                   <NativeSelect id="pass-door" className="w-full" value={passDoor} onChange={(e) => setPassDoor(e.target.value)}>
                     <NativeSelectOption value="">Paste a link instead</NativeSelectOption>
-                    {badges.map((b) => <NativeSelectOption key={b.doorId} value={b.doorId}>{b.slug === "profile" ? "Your profile door" : b.slug}</NativeSelectOption>)}
+                    {openDoors.map((d) => <NativeSelectOption key={d.doorId} value={d.doorId}>{d.name}</NativeSelectOption>)}
                   </NativeSelect>
                 </div>
               )}
@@ -562,18 +575,25 @@ const App = () => {
                 <Input id="pass-note" value={passNote} maxLength={NOTE_MAX} placeholder="Why that door fits better" onChange={(e) => setPassNote(e.target.value)} />
               </div>
             </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction disabled={!(passDoor || passLink.trim())} onClick={() => void passCard()}>Pass it on</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+            <DialogFooter>
+              <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+              <Button disabled={!(passDoor || passLink.trim())} onClick={() => void passCard()}>Pass it on</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <p className="mt-4 hidden items-center justify-center gap-1.5 text-xs text-muted-foreground lg:flex">
-          <Kbd>J</Kbd><Kbd>K</Kbd> move · <Kbd>U</Kbd> undo · swipe on touch
+          <Kbd>J</Kbd><Kbd>K</Kbd> move · <Kbd>P</Kbd> pass · <Kbd>O</Kbd> open link · <Kbd>U</Kbd> undo
         </p>
       </div>
     </div>
   );
+
+  const nav = gate ? null : SCREENS.map(([id, to, label, Icon]) => (
+    <a key={id} href={to} onClick={go(to)} aria-current={screen === id ? "page" : undefined} className={cn(tab, "max-sm:gap-1.5 max-sm:px-1")}>
+      <Icon className="size-4 max-sm:hidden" aria-hidden />{label}
+      {id === "inbox" && open > 0 && <Badge className="h-5 min-w-5 rounded-full px-1.5 tabular">{open}</Badge>}
+    </a>
+  ));
 
   return (
     <div className="min-h-dvh">
@@ -581,156 +601,42 @@ const App = () => {
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:px-6">
           <a href="/" aria-label="Doorbell" className="mr-2 inline-flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-foreground no-underline hover:text-foreground">
             <DoorClosed className="size-5 text-primary" aria-hidden />
-            <span className="max-sm:hidden">Doorbell</span>
+            Doorbell
           </a>
           <Bell key={ring} className={cn("size-4 text-primary", ring > 0 && "motion-safe:animate-ring")} aria-hidden />
           <p role="status" aria-live="polite" className={news > 0 ? "text-xs font-medium text-muted-foreground" : "sr-only"}>{news > 0 ? `${news} new ${news === 1 ? "knock" : "knocks"}` : ""}</p>
-          <nav className="flex items-center gap-1">
-            <a href="/app" onClick={go("/app")} aria-current={!settings ? "page" : undefined} className={tab}>
-              Inbox{open > 0 && <Badge className="h-5 min-w-5 rounded-full px-1.5 tabular">{open}</Badge>}
-            </a>
-            <a href="/app/settings" onClick={go("/app/settings")} aria-current={settings ? "page" : undefined} className={tab}>
-              <SettingsIcon className="size-4" aria-hidden /><span className="max-sm:sr-only">Settings</span>
-            </a>
-            <a href={`/feedback?from=${encodeURIComponent(location.pathname)}`} className={tab}><MessageCircle className="size-4 sm:hidden" aria-hidden /><span className="max-sm:sr-only">Talk to Bharath</span></a>
-          </nav>
-          {!settings && open > 0 && (
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="ghost" className="ml-auto" disabled={busy === "close"}><Busy k="close" />Close all</Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Close {open} open {open === 1 ? "knock" : "knocks"}?</AlertDialogTitle>
-                  <AlertDialogDescription>Each sender gets this message by email. This can't be undone.</AlertDialogDescription>
-                </AlertDialogHeader>
-                <blockquote className="rounded-md bg-muted px-4 py-3 text-sm">{CLOSE_MESSAGE}</blockquote>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction variant="destructive" onClick={() => void closeRest()}>Close all</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          )}
-          {account?.email && (
-            <Button variant="ghost" className={!settings && open > 0 ? "" : "ml-auto"} disabled={busy === "out"} onClick={() => void signOut(false)} aria-label="Sign out">
-              <LogOut className="size-4" aria-hidden /><span className="max-sm:sr-only">Sign out</span>
-            </Button>
-          )}
+          <nav aria-label="App" className="hidden items-center gap-1 sm:flex">{nav}</nav>
+          {!gate && <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="ml-auto" aria-label="Account"><CircleUser aria-hidden className="size-5" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuLabel className="font-normal">
+                {account?.handle && <span className="block truncate font-medium">@{account.handle}</span>}
+                <span className="block truncate text-muted-foreground">{account?.email ?? "No email added"}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild><a href="/new" className="text-foreground no-underline"><Plus aria-hidden />Make a door</a></DropdownMenuItem>
+              <DropdownMenuItem asChild><a href={`/feedback?from=${encodeURIComponent(location.pathname)}`} className="text-foreground no-underline"><MessageCircle aria-hidden />Talk to Bharath</a></DropdownMenuItem>
+              {account?.email && <DropdownMenuItem disabled={busy === "out"} onSelect={() => void signOut()}><LogOut aria-hidden />Sign out</DropdownMenuItem>}
+            </DropdownMenuContent>
+          </DropdownMenu>}
         </div>
+        {!gate && <nav aria-label="App" className="grid grid-cols-4 gap-1 px-2 pb-1.5 sm:hidden">{nav}</nav>}
       </header>
 
-      <main>
-        {settings ? (
-          <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 lg:py-10">
-            <h1 className="text-2xl">Settings</h1>
-            <p className="mt-1 text-muted-foreground">How Yes answers are delivered, and how you sign in.</p>
-            <div className="mt-8">
-              <Section title="Booking link" desc="Sent with every Yes, so the sender can book a call.">
-                <Field id="booking" label="Cal.com or Calendly link">
-                  <Input id="booking" type="url" value={booking} maxLength={300} placeholder="https://cal.com/you/15min" onChange={(e) => setBooking(e.target.value)} />
-                </Field>
-                <Button variant="outline" disabled={busy === "booking"} onClick={() => void saveBooking()}><Busy k="booking" />Save link</Button>
-              </Section>
-
-              <Section title="Invite codes" desc="Each Yes emails one unused code to that sender. Codes never appear in your inbox.">
-                {pools.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No doors yet. <a href="/new">Make a door</a></p>
-                ) : (
-                  <>
-                    <Field id="pool" label="Door">
-                      <NativeSelect id="pool" value={poolDoor} onChange={(e) => setPoolDoor(e.target.value)} className="w-full">
-                        {pools.map((p) => <NativeSelectOption key={p.doorId} value={p.doorId}>{p.slug} · {p.free} left of {p.total}</NativeSelectOption>)}
-                      </NativeSelect>
-                    </Field>
-                    <Field id="codes" label="Codes, one per line">
-                      <Textarea id="codes" value={codeText} rows={4} onChange={(e) => setCodeText(e.target.value)} className="font-mono" />
-                    </Field>
-                    <Field id="csv" label={<span className="font-normal text-muted-foreground">Or choose a CSV</span>}>
-                      <Input id="csv" type="file" accept=".csv,.txt,text/csv,text/plain" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCodeText(await f.text()); }} />
-                    </Field>
-                    <Button disabled={!codeText.trim() || busy === "codes"} onClick={() => void addCodes()}><Busy k="codes" />Add codes</Button>
-                  </>
-                )}
-              </Section>
-
-              <Section title="Answer-rate badge" desc="Show your 90-day answer rate on your bio or site. It appears only with 10 or more knocks and an answer rate of 80% or more, and hides itself if you drop below.">
-                {badges.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No doors yet. <a href="/new">Make a door</a></p>
-                ) : (
-                  badges.map((b) => {
-                    const door = `${location.origin}/d/${b.handle}${b.slug === "profile" ? "" : `/${b.slug}`}`;
-                    const img = `${location.origin}/d/${b.handle}/${b.slug}/badge.svg`;
-                    return (
-                      <div key={b.doorId} className="border-t pt-4 first:border-t-0 first:pt-0">
-                        <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <Label htmlFor={`badge-${b.doorId}`}>{b.slug === "profile" ? "Your profile door" : b.slug}</Label>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                              {b.shown ? `Showing ${b.pct}%.` : b.optin ? `Hidden for now${b.pct === null ? ": needs 10 closed knocks." : `: ${b.pct}% is under 80%.`}` : "Off."}
-                            </p>
-                          </div>
-                          <Switch id={`badge-${b.doorId}`} className="mt-1" checked={b.optin} disabled={busy === `badge-${b.doorId}`} onCheckedChange={(v) => void setBadgeOn(b.doorId, v)} />
-                        </div>
-                        <div className="mt-3 flex items-start justify-between gap-4">
-                          <div>
-                            <Label htmlFor={`listed-${b.doorId}`}>List in template gallery</Label>
-                            <p className="mt-1 text-sm text-muted-foreground">Others can copy this door's questions and window, never its knocks. Needs 80% or more.</p>
-                          </div>
-                          <Switch id={`listed-${b.doorId}`} className="mt-1" checked={b.listed} disabled={busy === `listed-${b.doorId}`} onCheckedChange={(v) => void setListedOn(b.doorId, v)} />
-                        </div>
-                        {b.shown && (
-                          <div className="mt-3 flex flex-col gap-3">
-                            <Field id={`embed-${b.doorId}`} label="Embed (Markdown)">
-                              <Input id={`embed-${b.doorId}`} readOnly value={`[![Doorbell](${img})](${door})`} className="font-mono text-sm" onFocus={(e) => e.currentTarget.select()} />
-                            </Field>
-                            <Field id={`bio-${b.doorId}`} label="Bio text">
-                              <Input id={`bio-${b.doorId}`} readOnly value={`I answer ${b.pct}% of knocks within ${b.days} days: ${door}`} className="text-sm" onFocus={(e) => e.currentTarget.select()} />
-                            </Field>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </Section>
-
-              <Section title="Audit log" desc="Every answer, bulk close and settings change, with who and when.">
-                <Button variant="outline" asChild><a href="/api/inbox/audit.csv" download>Download CSV</a></Button>
-              </Section>
-
-              <Section title="Email and sign-in" desc="Use your email to sign in on other devices and get a daily digest.">
-                {account?.email ? (
-                  <>
-                    <p className="text-sm">Signed in as <strong className="font-medium">{account.email}</strong>.</p>
-                    <p className="text-sm text-muted-foreground">To sign in on another device, open <a href="/signin">/signin</a> there.</p>
-                    <div className="flex flex-wrap gap-3">
-                      <Button variant="outline" disabled={busy === "out"} onClick={() => void signOut(false)}><Busy k="out" />Sign out</Button>
-                      <Button variant="destructive-outline" disabled={busy === "out-all"} onClick={() => void signOut(true)}><Busy k="out-all" />Sign out everywhere</Button>
-                    </div>
-                    <p className="text-sm text-muted-foreground">Everywhere signs out every device, including older links from before you added an email.</p>
-                    <div className="flex items-start justify-between gap-4 border-t pt-4">
-                      <div>
-                        <Label htmlFor="digest">Daily digest</Label>
-                        <p className="mt-1 text-sm text-muted-foreground">One email around 8:00 your time, only on days with new knocks.</p>
-                      </div>
-                      <Switch id="digest" className="mt-1" checked={account.digest} disabled={busy === "digest"} onCheckedChange={(v) => void setDigest(v)} />
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Field id="email" label="Email">
-                      <Input id="email" type="email" value={emailIn} maxLength={254} autoComplete="email" onChange={(e) => setEmailIn(e.target.value)} />
-                    </Field>
-                    <Button disabled={!emailIn.trim() || busy === "email"} onClick={() => void sendEmail()}><Busy k="email" />Send confirmation link</Button>
-                  </>
-                )}
-              </Section>
-            </div>
+      <main className="overflow-x-clip">
+        {!gate && screen === "inbox" && account && !account.email && (
+          <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6">
+            <p className={cn(notice, "flex flex-wrap items-center justify-between gap-x-4 gap-y-1")}><span>No one emails you when a knock arrives.</span><a href="/app/settings" onClick={go("/app/settings")} className="font-medium">Add your email</a></p>
           </div>
-        ) : inbox}
+        )}
+        {gate || screen === "inbox" ? inbox
+          : screen === "doors" ? <Doors doors={doors} failed={doorsFailed} reload={loadDoors} />
+          : screen === "history" ? <History />
+          : <Settings account={account} setAccount={setAccount} booking={booking} setBooking={setBooking} pools={pools} loadPools={loadPools} />}
       </main>
-      <Toaster position="top-center" offset={68} />
+      <Toaster position="top-center" offset={68} mobileOffset={{ top: 116 }} />
     </div>
   );
 };

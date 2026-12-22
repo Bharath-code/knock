@@ -20,8 +20,8 @@ export const purgeClosed = async (db: D1Database, now = Date.now()) => {
     .all<{ door: string; email: string; answer: string | null }>();
   await db.batch([
     db.prepare(`DELETE FROM knocks WHERE id IN (SELECT id FROM knocks WHERE ${closedBefore} LIMIT ${BATCH})`).bind(cutoff),
-    // A reminder that can no longer be sent (sent already, door closed, or a month overdue) must not keep a sender's email alive.
-    db.prepare("DELETE FROM reminders WHERE sent_at IS NOT NULL OR remind_at < ?1 OR door_id NOT IN (SELECT id FROM doors WHERE status = 'open')").bind(now - 30 * DAY),
+    // A reminder that can no longer be sent (sent already, a month overdue, or its door closed for a month) must not keep a sender's email alive.
+    db.prepare("DELETE FROM reminders WHERE sent_at IS NOT NULL OR remind_at < ?1 OR door_id IN (SELECT id FROM doors WHERE status <> 'open' AND COALESCE(closed_at, 0) < ?1)").bind(now - 30 * DAY),
     db.prepare(ORPHANS),
   ]);
   // The Door object remembers each sender's key so a second knock is refused. Hand back the keys that no live knock

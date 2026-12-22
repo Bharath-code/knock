@@ -14,17 +14,20 @@ import { ChangelogPage, DeletedPage, DoorPage, ExamplePage, FaqPage, GalleryPage
 import { deleteByToken, purgeClosed } from "./retention";
 import { auditCsv, logAudit } from "./audit";
 import { galleryDoor, galleryRows, setListed } from "./gallery";
-import { badgeFor, badgeRows, badgeSvg, refreshDoorStats, setBadge } from "./stats";
+import { badgeFor, badgeSvg, refreshDoorStats, setBadge } from "./stats";
 import { asKnockId, asRef, asTemplate, STARTER } from "../shared/growth";
-import { sendPass, sendClosure, sendDigest, sendWeekly, sendNewSignIn, sendCheckin, sendReceipt, sendReminder, sendSeen, sendSignIn, sendYes, type Closure, type Receipt } from "./email";
+import { sendPass, sendClosure, sendDigest, sendNewKnock, sendWeekly, sendNewSignIn, sendCheckin, sendReceipt, sendReminder, sendSeen, sendSignIn, sendYes, type Closure, type Receipt } from "./email";
+import { ALERT_DELAY_S, alertsOff, planAlert, releaseAlert, type AlertJob } from "./alert";
+import { listDoors, listHistory, setDoorOpen } from "./my-doors";
+import { runSteps } from "./steps";
 import { weeklyJobs, type WeeklyJob } from "./weekly";
 import { confirmPass, offerPass, PASS_REFUSAL, passView, stillPassed, type PassJob } from "./pass";
-import { digestJobs, digestOn, setPrefs, tokenValid, unsubscribe, validTz, type DigestJob } from "./digest";
+import { alertsOn, digestJobs, digestOn, setPrefs, tokenValid, unsubscribe, validTz, type DigestJob } from "./digest";
 import { checkinView, dueCheckins, recordOutcome, type CheckinJob } from "./checkin";
 import { dueReminders, REMIND_MS, type ReminderJob } from "./reminders";
 import { seenJobs, seenOff, stillSeen, type SeenJob } from "./seen";
 import { confirmLink, deviceLabel, peekLink, personOfUser, PLACEHOLDER, pruneAuth, requestLink, SESSION_MS, signOut, signOutEverywhere } from "./auth";
-import { ConfirmPage, OutcomePage, PassConfirmPage, SeenOffPage, SigninPage, UnsubscribePage } from "./auth-pages";
+import { AlertsOffPage, ConfirmPage, OutcomePage, PassConfirmPage, SeenOffPage, SigninPage, UnsubscribePage } from "./auth-pages";
 import { bookingUrl, YES_DELAY_S } from "../shared/booking";
 import { closureMessage } from "../shared/closure";
 import { closeExpired, notifyExpired } from "./expire";
@@ -102,6 +105,7 @@ const isAdminRequest = async (c: Context<{ Bindings: Secrets }>) => {
 
 const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
   .use(async (c, next) => {
+    if (c.req.method !== "GET" && !sameOrigin(c.req.raw)) return c.json({ error: "Forbidden" }, 403);
     const o = await ownerUser(c.env.DB, getCookie(c, "ds"));
     if (!o) return c.json({ error: "Sign in to see your inbox." }, 401);
     c.set("owner", o);
@@ -109,7 +113,8 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
     await next();
   })
   .get("/", async (c) => {
-    const seen = await markSeen(c.env.DB, c.get("owner"));
+    // A hidden tab refreshes too, and nobody has read what it fetched.
+    const seen = c.req.header("x-peek") ? [] : await markSeen(c.env.DB, c.get("owner"));
     if (seen.length) {
       track(c.env.FUNNEL, "seen", "", "", seen.length);
       try {
@@ -195,20 +200,19 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
   })
   .get("/account", async (c) => {
     const p = await personOfUser(c.env.DB, c.get("owner").userId);
-    return c.json({ email: p && !p.email.endsWith(PLACEHOLDER) ? p.email : null, handle: p?.handle ?? null, digest: p ? await digestOn(c.env.DB, p.id) : false });
+    return c.json({ email: p && !p.email.endsWith(PLACEHOLDER) ? p.email : null, handle: p?.handle ?? null, digest: p ? await digestOn(c.env.DB, p.id) : false, alerts: p ? await alertsOn(c.env.DB, p.id) : false });
   })
   .put("/prefs", async (c) => {
-    if (!sameOrigin(c.req.raw)) return c.json({ error: "Forbidden" }, 403);
-    const b = (await c.req.json().catch(() => ({}))) as { tz?: unknown; digest?: unknown };
-    if ((b.tz !== undefined && !validTz(b.tz)) || (b.digest !== undefined && typeof b.digest !== "boolean")) return c.json({ error: "Check the timezone and digest setting." }, 400);
+    const b = (await c.req.json().catch(() => ({}))) as { tz?: unknown; digest?: unknown; alerts?: unknown };
+    if ((b.alerts !== undefined && typeof b.alerts !== "boolean") || (b.tz !== undefined && !validTz(b.tz)) || (b.digest !== undefined && typeof b.digest !== "boolean")) return c.json({ error: "Check the timezone and email settings." }, 400);
     const p = await personOfUser(c.env.DB, c.get("owner").userId);
     if (!p) return c.json({ error: "That account no longer exists." }, 404);
-    await setPrefs(c.env.DB, p.id, { tz: b.tz as string | undefined, digest: b.digest as boolean | undefined });
+    await setPrefs(c.env.DB, p.id, { tz: b.tz as string | undefined, digest: b.digest as boolean | undefined, alerts: b.alerts as boolean | undefined });
+    if (b.alerts !== undefined) await logAudit(c.env.DB, c.get("owner"), "settings.alerts", b.alerts ? "on" : "off");
     if (b.digest !== undefined) await logAudit(c.env.DB, c.get("owner"), "settings.digest", b.digest ? "on" : "off");
     return c.json({ ok: true, digest: await digestOn(c.env.DB, p.id) });
   })
   .post("/email", async (c) => {
-    if (!sameOrigin(c.req.raw)) return c.json({ error: "Forbidden" }, 403);
     const email = emailSchema.safeParse(((await c.req.json().catch(() => ({}))) as { email?: unknown }).email);
     if (!email.success) return c.json({ error: "Enter a valid email address." }, 400);
     const o = c.get("owner");
@@ -219,7 +223,6 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
     return c.json({ ok: true });
   })
   .post("/signout", async (c) => {
-    if (!sameOrigin(c.req.raw)) return c.json({ error: "Forbidden" }, 403);
     const all = ((await c.req.json().catch(() => ({}))) as { all?: unknown }).all === true;
     const o = c.get("owner");
     if (all) {
@@ -247,7 +250,21 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
   .get("/audit.csv", async (c) =>
     new Response(await auditCsv(c.env.DB, c.get("owner")), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="doorbell-audit.csv"', "cache-control": "private, no-store" } }),
   )
-  .get("/badges", async (c) => c.json(await badgeRows(c.env.DB, c.get("owner"))))
+  .get("/my-doors", async (c) => c.json(await listDoors(c.env.DB, c.get("owner"))))
+  .get("/history", async (c) => c.json(await listHistory(c.env.DB, c.get("owner"))))
+  .put(
+    "/doors/:doorId",
+    validator("json", (v, c) => {
+      const open = ((v ?? {}) as { open?: unknown }).open;
+      return typeof open === "boolean" ? { open } : c.json({ error: "Say whether the door is open or closed." }, 400);
+    }),
+    async (c) => {
+      const { open } = c.req.valid("json");
+      if (!(await setDoorOpen(c.env.DB, c.get("owner"), c.req.param("doorId"), open))) return c.json({ error: "That door isn't yours." }, 404);
+      await logAudit(c.env.DB, c.get("owner"), open ? "door.reopened" : "door.closed", c.req.param("doorId"));
+      return c.json({ ok: true });
+    },
+  )
   .put(
     "/badges/:doorId",
     validator("json", (v, c) => {
@@ -255,7 +272,6 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
       return typeof on === "boolean" ? { on } : c.json({ error: "Say whether the badge is on or off." }, 400);
     }),
     async (c) => {
-      if (!sameOrigin(c.req.raw)) return c.json({ error: "Forbidden" }, 403);
       const { on } = c.req.valid("json");
       if (!(await setBadge(c.env.DB, c.get("owner"), c.req.param("doorId"), on))) return c.json({ error: "That door isn't yours." }, 404);
       await logAudit(c.env.DB, c.get("owner"), "settings.badge", `${c.req.param("doorId")} ${on ? "on" : "off"}`);
@@ -269,7 +285,6 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
       return typeof on === "boolean" ? { on } : c.json({ error: "Say whether the listing is on or off." }, 400);
     }),
     async (c) => {
-      if (!sameOrigin(c.req.raw)) return c.json({ error: "Forbidden" }, 403);
       const { on } = c.req.valid("json");
       if (!(await setListed(c.env.DB, c.get("owner"), c.req.param("doorId"), on))) return c.json({ error: "That door isn't yours." }, 404);
       await logAudit(c.env.DB, c.get("owner"), "settings.listed", `${c.req.param("doorId")} ${on ? "on" : "off"}`);
@@ -435,6 +450,15 @@ const app = new Hono<AppEnv>()
     c.header("cache-control", "private, no-store");
     const ok = await seenOff(c.env.DB, c.req.param("token"));
     return c.html(SeenOffPage({ token: c.req.param("token"), valid: ok, done: ok }), ok ? 200 : 404);
+  })
+  .get("/u/:token/alerts", async (c) => {
+    c.header("cache-control", "private, no-store");
+    return c.html(AlertsOffPage({ token: c.req.param("token"), valid: await tokenValid(c.env.DB, c.req.param("token")) }));
+  })
+  .post("/u/:token/alerts", async (c) => {
+    c.header("cache-control", "private, no-store");
+    const ok = await alertsOff(c.env.DB, c.req.param("token"));
+    return c.html(AlertsOffPage({ token: c.req.param("token"), valid: ok, done: ok }), ok ? 200 : 404);
   })
   .get("/signin", (c) => c.html(SigninPage({ siteKey: c.env.TURNSTILE_SITE_KEY })))
   .post("/signin", async (c) => {
@@ -690,6 +714,31 @@ export default {
         }
         continue;
       }
+      if (job.type === "alert") {
+        const a = message.body as AlertJob;
+        const origin = (env as Secrets).PUBLIC_ORIGIN;
+        try {
+          if (!origin) throw new Error("PUBLIC_ORIGIN missing");
+          const plan = await planAlert(env.DB, a.knockId);
+          // A fresh message, not a retry: waiting out the hour must not use up attempts.
+          if (plan.do === "wait") await env.JOBS.send(a, { delaySeconds: Math.max(plan.seconds, ALERT_DELAY_S) });
+          if (plan.do === "send") {
+            const { alert } = plan;
+            try {
+              const sent = await sendNewKnock(env as Secrets, { to: alert.to, n: alert.n, top: alert.top, inbox: new URL("/app", origin).href, off: new URL(`/u/${alert.token}/alerts`, origin).href });
+              if (sent === "unconfigured") console.warn("alert not sent: RESEND_API_KEY or EMAIL_FROM missing");
+            } catch (e) {
+              await releaseAlert(env.DB, alert);
+              throw e;
+            }
+          }
+          message.ack();
+        } catch (e) {
+          console.error("alert failed", e instanceof Error ? e.message : e);
+          message.retry({ delaySeconds: 60 });
+        }
+        continue;
+      }
       if (job.type === "digest") {
         const d = message.body as DigestJob;
         const origin = (env as Secrets).PUBLIC_ORIGIN;
@@ -803,20 +852,25 @@ export default {
   },
   async scheduled(event, env) {
     console.log("cron", event.cron);
-    await pruneLimits(env.DB);
-    await pruneAuth(env.DB);
-    await notifyExpired(env.JOBS, await closeExpired(env.DB, null));
-    for (const f of await purgeClosed(env.DB)) await env.DOOR.getByName(f.doorId).forget(f.key).catch((e) => console.error("forget failed", e instanceof Error ? e.message : e));
-    const checkins = await dueCheckins(env.DB, Date.now());
-    for (let i = 0; i < checkins.length; i += 100) await env.JOBS.sendBatch(checkins.slice(i, i + 100).map((body) => ({ body })));
-    const reminders = await dueReminders(env.DB, Date.now());
-    for (let i = 0; i < reminders.length; i += 100) await env.JOBS.sendBatch(reminders.slice(i, i + 100).map((body) => ({ body })));
-    // Nightly: the first 15-minute run after 02:00 UTC.
-    const at = new Date(event.scheduledTime);
-    if (at.getUTCHours() === 2 && at.getUTCMinutes() < 15) await refreshDoorStats(env.DB);
-    const digests = await digestJobs(env.DB);
-    for (let i = 0; i < digests.length; i += 100) await env.JOBS.sendBatch(digests.slice(i, i + 100).map((body) => ({ body })));
-    const weekly = await weeklyJobs(env.DB);
-    for (let i = 0; i < weekly.length; i += 100) await env.JOBS.sendBatch(weekly.slice(i, i + 100).map((body) => ({ body })));
+    const enqueue = async (jobs: object[]) => {
+      for (let i = 0; i < jobs.length; i += 100) await env.JOBS.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })));
+    };
+    await runSteps([
+      ["limits", () => pruneLimits(env.DB)],
+      ["auth", () => pruneAuth(env.DB)],
+      ["expire", async () => notifyExpired(env.JOBS, await closeExpired(env.DB, null))],
+      ["purge", async () => {
+        for (const f of await purgeClosed(env.DB)) await env.DOOR.getByName(f.doorId).forget(f.key).catch((e) => console.error("forget failed", e instanceof Error ? e.message : e));
+      }],
+      ["checkins", async () => enqueue(await dueCheckins(env.DB, Date.now()))],
+      ["reminders", async () => enqueue(await dueReminders(env.DB, Date.now()))],
+      ["stats", async () => {
+        // Nightly: the first 15-minute run after 02:00 UTC.
+        const at = new Date(event.scheduledTime);
+        if (at.getUTCHours() === 2 && at.getUTCMinutes() < 15) await refreshDoorStats(env.DB);
+      }],
+      ["digest", async () => enqueue(await digestJobs(env.DB))],
+      ["weekly", async () => enqueue(await weeklyJobs(env.DB))],
+    ]);
   },
 } satisfies ExportedHandler<Env>;

@@ -226,7 +226,7 @@ export const DoorPage = ({ door, url, made, siteKey, source = "bio", form }: { d
             <input id="reply" readonly value={door.kind === "profile" ? `${url}?s=bio` : replyLine(`${url}?s=reply`)} class={`${input} font-mono text-sm`} />
             <button type="button" data-copy="reply" class={btn({ variant: "default" })}>Copy</button>
           </div>
-          <p class={hint}>Knocks land in your <a href="/app">inbox</a>. Add your email in <a href="/app/settings">Settings</a> to get a daily summary of new ones.</p>
+          <p class={hint}>Knocks land in your <a href="/app">inbox</a>. Add your email in <a href="/app/settings">Settings</a> to get an email when someone knocks.</p>
         </section>
       )}
       <div class="flex items-center gap-3">
@@ -341,7 +341,7 @@ export const DeletedPage = () => (
 const PROCESSORS = [
   ["Cloudflare", "Runs the site and stores its data (Workers, D1, Durable Objects, Queues, R2), and checks that visitors are human (Turnstile)."],
   ["Anthropic", "Scores how well a knock fits the post and suggests a tighter version of a draft, through the Claude API."],
-  ["Resend", "Sends Doorbell's emails: receipts, answers, sign-in links and the daily digest."],
+  ["Resend", "Sends Doorbell's emails: receipts, answers, sign-in links, new-knock emails and the daily digest."],
 ] as const;
 
 export const PrivacyPage = () => (

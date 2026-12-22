@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { badgeFor, badgeRows, badgeSvg, median, refreshDoorStats, setBadge } from "./stats";
+import { listDoors } from "./my-doors";
+import { badgeFor, badgeSvg, median, refreshDoorStats, setBadge } from "./stats";
 import { fakeDb } from "./testdb";
 
 const NOW = Date.UTC(2026, 10, 8);
@@ -56,7 +57,7 @@ test("badge shows only when opted in, 10+ knocks and 80%+; it hides again below"
   expect(await badgeFor(db, "riya", "profile")).toBeNull();
   expect(await setBadge(db, O, "d", true)).toBe(true);
   expect(await badgeFor(db, "riya", "profile")).toEqual({ pct: 90, days: 7 });
-  expect((await badgeRows(db, O))[0]).toMatchObject({ optin: true, pct: 90, shown: true });
+  expect((await listDoors(db, O))[0]).toMatchObject({ optin: true, pct: 90, shown: true });
   sqlite.run("UPDATE door_stats SET answer_rate_90d = 0.79");
   expect(await badgeFor(db, "riya", "profile")).toBeNull();
   expect(await setBadge(db, { userId: "x", orgId: "o" }, "d", false)).toBe(false);
