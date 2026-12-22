@@ -229,6 +229,36 @@ export const sendDigest = async (env: MailEnv, r: Digest, fetcher: typeof fetch 
   return "sent";
 };
 
+export type NewKnock = { to: string; n: number; top: { door: string; fit: number | null; excerpt: string }[]; inbox: string; off: string };
+
+export const sendNewKnock = async (env: MailEnv, r: NewKnock, fetcher: typeof fetch = fetch): Promise<"sent" | "unconfigured"> => {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return "unconfigured";
+  const summary = r.n === 1 ? "Someone knocked on your door" : `${r.n} new knocks on your door`;
+  const top = r.top.map((t) => ({ ...t, door: stripLinks(t.door), excerpt: stripLinks(t.excerpt) }));
+  const cadence = "at most once an hour, only when you haven't seen a new knock";
+  const text = [
+    `${summary}.`,
+    top.map((t) => `- ${t.door}, ${t.fit == null ? "not scored" : `fit ${t.fit}/5`}: ${t.excerpt}`).join("\n"),
+    `Answer: ${r.inbox}`,
+    `You get this ${cadence}.\nTurn it off: ${r.off}`,
+  ].join("\n\n") + talk(env);
+  const html = await render(<DigestEmail summary={summary} lead={null} top={top} inbox={r.inbox} unsubscribe={r.off} cadence={cadence} talk={links(env).talk} />);
+  const res = await fetcher("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      from: env.EMAIL_FROM,
+      to: r.to,
+      html,
+      subject: summary,
+      text,
+      headers: { "List-Unsubscribe": `<${r.off}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+    }),
+  });
+  if (!res.ok) throw new Error(`email provider ${res.status}`);
+  return "sent";
+};
+
 export type Weekly = { to: string; n: number; inbox: string; unsubscribe: string };
 
 export const sendWeekly = async (env: MailEnv, r: Weekly, fetcher: typeof fetch = fetch): Promise<"sent" | "unconfigured"> => {

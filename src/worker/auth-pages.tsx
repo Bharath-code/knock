@@ -93,6 +93,25 @@ export const SeenOffPage = ({ token, valid, done }: { token: string; valid: bool
   </Shell>
 );
 
+export const AlertsOffPage = ({ token, valid, done }: { token: string; valid: boolean; done?: boolean }) => (
+  <Shell title="New-knock emails | Doorbell" description="Turn off new-knock emails." head={<meta name="robots" content="noindex, nofollow" />}>
+    <h1 class="text-3xl">{done ? "New-knock emails are off" : "Turn off new-knock emails?"}</h1>
+    {!valid ? (
+      <p role="alert" class={`mt-6 ${alert}`}>This link is not valid. You can turn the emails off in your inbox settings.</p>
+    ) : done ? (
+      <p class="mt-3 text-lg text-muted-foreground">You won't get an email when someone knocks. The daily digest has its own switch in your inbox settings.</p>
+    ) : (
+      <>
+        <p class="mt-3 text-lg text-muted-foreground">You'll stop getting an email when someone knocks. Knocks still land in your inbox, and the daily digest stays as it is.</p>
+        <form method="post" action={`/u/${token}/alerts`} class="mt-8">
+          <button class={button}>Turn off new-knock emails</button>
+        </form>
+      </>
+    )}
+    <a class={`mt-6 ${btn({ variant: "outline" })}`} href="/app/settings">Inbox settings</a>
+  </Shell>
+);
+
 const PASS_ERROR = {
   invalid: "This link is not valid.",
   expired: "This pass expired. Your knock stays where it is.",
@@ -156,7 +175,7 @@ export const UnsubscribePage =({ token, valid, done }: { token: string; valid: b
     {!valid ? (
       <p role="alert" class={`mt-6 ${alert}`}>This link is not valid. You can turn the emails off in your inbox settings.</p>
     ) : done ? (
-      <p class="mt-3 text-lg text-muted-foreground">No more daily digests or weekly summaries. Turn it back on any time in your inbox settings.</p>
+      <p class="mt-3 text-lg text-muted-foreground">No more daily digests or weekly summaries. The email you get when someone knocks has its own switch in your inbox settings.</p>
     ) : (
       <>
         <p class="mt-3 text-lg text-muted-foreground">You'll stop getting the once-a-day email about new knocks and the weekly count of people you answered. Your door and inbox keep working.</p>

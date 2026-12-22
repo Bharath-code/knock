@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { admit, initAdmit, release } from "./admit";
+import { ALERT_DELAY_S } from "./alert";
 import { closeExpired, nextExpiry, notifyExpired } from "./expire";
 import { writeKnock, type KnockWrite } from "./knocks";
 
@@ -62,6 +63,7 @@ export class Door extends DurableObject<Env> {
       const { token, id } = await writeKnock(this.env.DB, k);
       // Scored off the request path; the knock shows as "Not scored" until the job lands.
       await this.env.JOBS.send({ type: "rank", knockId: id, doorId: k.doorId }).catch((e) => console.error("rank enqueue failed", e instanceof Error ? e.message : e));
+      await this.env.JOBS.send({ type: "alert", knockId: id }, { delaySeconds: ALERT_DELAY_S }).catch((e) => console.error("alert enqueue failed", e instanceof Error ? e.message : e));
       await this.rearm().catch((e) => console.error("rearm failed", e instanceof Error ? e.message : e));
       this.announce();
       return { ok: true, token, id };

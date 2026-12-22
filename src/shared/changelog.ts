@@ -3,6 +3,16 @@ export type Release = { date: string; title: string; points: string[] };
 
 export const CHANGELOG: Release[] = [
   {
+    date: "2026-12-22",
+    title: "New-knock emails, and a page for your doors",
+    points: [
+      "Get an email within a few minutes when someone knocks and you haven't seen it, at most one an hour. Turn it off in Settings or from the email.",
+      "Doors has a page: copy a link or a reply line, see how many knocks are waiting, and close or reopen a door. Knocks already waiting still get their answer.",
+      "History lists what you answered, filtered by answer. Each knock is deleted after 90 days.",
+      "In the inbox, P passes a knock and O opens its link. A message you started stays with the knock you wrote it for.",
+    ],
+  },
+  {
     date: "2026-11-10",
     title: "A warmer, clearer look",
     points: [

@@ -38,6 +38,13 @@ export type InboxCard = {
   passedBy?: string;
 };
 
+export type MyDoor = {
+  doorId: string; slug: string; name: string; path: string; profile: boolean; open: boolean; days: number;
+  total: number; waiting: number; rate: number | null; hours: number | null;
+  optin: boolean; listed: boolean; pct: number | null; shown: boolean;
+};
+export type HistoryRow = { id: string; door: string; message: string; answer: InboxAnswer | "pass" | "expired"; note: string | null; at: number };
+
 // Swipe right = Yes, left = No, up = Not now. Returns null for a small or ambiguous drag.
 export const swipeAnswer = (dx: number, dy: number, min = 80): InboxAnswer | null => {
   if (Math.max(Math.abs(dx), Math.abs(dy)) < min) return null;
@@ -45,7 +52,7 @@ export const swipeAnswer = (dx: number, dy: number, min = 80): InboxAnswer | nul
   return dy < 0 ? "later" : null;
 };
 
-export type KeyAction = { type: "move"; by: 1 | -1 } | { type: "answer"; answer: InboxAnswer } | { type: "undo" };
+export type KeyAction = { type: "move"; by: 1 | -1 } | { type: "answer"; answer: InboxAnswer } | { type: "undo" } | { type: "pass" } | { type: "proof" };
 export const keyAction = (key: string): KeyAction | null => {
   switch (key.toLowerCase()) {
     case "j": return { type: "move", by: 1 };
@@ -54,6 +61,8 @@ export const keyAction = (key: string): KeyAction | null => {
     case "l": return { type: "answer", answer: "later" };
     case "n": return { type: "answer", answer: "no" };
     case "u": return { type: "undo" };
+    case "p": return { type: "pass" };
+    case "o": return { type: "proof" };
     default: return null;
   }
 };
