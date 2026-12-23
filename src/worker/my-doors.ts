@@ -1,4 +1,5 @@
 import { REVEAL_MS } from "../shared/booking";
+import { stripLinks } from "../shared/links";
 import { answerRate, titleLine } from "../shared/door";
 import type { HistoryRow, MyDoor } from "../shared/inbox";
 import type { OwnerUser } from "./inbox";
@@ -57,6 +58,6 @@ export const listHistory = async (db: D1Database, o: OwnerUser, now = Date.now()
   return results.map((r) => {
     let message = "";
     try { message = (JSON.parse(r.answers_json) as { message?: string }).message ?? ""; } catch { /* unreadable answers: show the row without its text */ }
-    return { id: r.id, door: r.kind === "profile" ? "Your door" : r.slug, message, answer: r.answer, note: r.note, at: r.at, ...(r.email ? { email: r.email } : {}) };
+    return { id: r.id, door: r.kind === "profile" ? "Your door" : r.slug, message, answer: r.answer, note: r.note && stripLinks(r.note), at: r.at, ...(r.email ? { email: r.email } : {}) };
   });
 };
