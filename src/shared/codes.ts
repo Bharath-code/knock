@@ -14,5 +14,5 @@ export const parseCodes = (text: string): { codes: string[]; bad: string[] } => 
   return { codes: [...seen], bad };
 };
 
-export type Pool = { doorId: string; slug: string; free: number; total: number };
+export type Pool = { doorId: string; slug: string; free: number; total: number; join: string | null };
 export type YesCode = "assigned" | "empty" | "none";

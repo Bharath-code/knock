@@ -3,6 +3,16 @@ export type Release = { date: string; title: string; points: string[] };
 
 export const CHANGELOG: Release[] = [
   {
+    date: "2026-12-23",
+    title: "A Yes now connects you",
+    points: [
+      "Answer Yes and History shows the sender's email, for knocks sent from today. Senders agree to this when they knock.",
+      "The sender's status page shows the answer in full: your note, booking link, join link or invite code.",
+      "Add a TestFlight, Google Play or Google Groups link to a door, and every Yes on it sends it.",
+      "You can choose in Settings to share your email with people you answer Yes. It is off until you turn it on.",
+    ],
+  },
+  {
     date: "2026-12-22",
     title: "New-knock emails, and a page for your doors",
     points: [

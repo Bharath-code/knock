@@ -57,6 +57,7 @@ export const History = () => {
                         <time dateTime={new Date(r.at).toISOString()} className="shrink-0">{day.format(r.at)}</time>
                       </div>
                       <p className="mt-2 line-clamp-3 text-sm break-words">{r.message}</p>
+                      {r.email && <p className="mt-1.5 text-sm break-all"><a href={`mailto:${r.email}`} className="font-medium">{r.email}</a></p>}
                       {r.note && r.answer !== "expired" && <p className="mt-1.5 text-sm break-words text-muted-foreground"><span className="font-medium">Sent:</span> {r.note}</p>}
                     </li>
                   ))}

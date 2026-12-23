@@ -35,7 +35,7 @@ export const sendReceipt = async (env: MailEnv, raw: Receipt, fetcher: typeof fe
       to: r.to,
       subject: `Your knock reached ${r.who}`,
       html: await render(<ReceiptEmail who={r.who} days={r.days} link={r.link} {...links(env, r.k)} />),
-      text: `Your knock was delivered to ${r.who}.\n\nThey have promised an answer within ${r.days} days. Follow it here:\n${r.link}\n\nKeep this link private. Anyone with it can see the status.${talk(env)}${ownDoor(env, r.k)}`,
+      text: `Your knock was delivered to ${r.who}.\n\nThey have promised an answer within ${r.days} days. Follow it here:\n${r.link}\n\nKeep this link private. Anyone with it can see the status and the answer.${talk(env)}${ownDoor(env, r.k)}`,
     }),
   });
   if (!res.ok) throw new Error(`email provider ${res.status}`);
@@ -57,7 +57,7 @@ export const sendClosure = async (env: MailEnv, r: Closure, fetcher: typeof fetc
   return "sent";
 };
 
-export type Yes = { to: string; who: string; url: string | null; note: string | null; code?: string | null; k?: string };
+export type Yes = { to: string; who: string; url: string | null; kind?: "booking" | "join"; replyTo?: string | null; shared?: boolean; note: string | null; code?: string | null; k?: string };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 // ponytail: regex, so a bare "Node.js" is also masked; the booking link is the only link channel in a Yes
@@ -69,12 +69,13 @@ export const stripLinks = (s: string) => oneLine(s.normalize("NFKC").replace(/[ã
 export const sendYes = async (env: MailEnv, raw: Yes, fetcher: typeof fetch = fetch): Promise<"sent" | "unconfigured"> => {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return "unconfigured";
   const r = { ...raw, who: stripLinks(raw.who), note: raw.note && stripLinks(raw.note) };
-  const parts = [`${r.who} said yes to your knock.`, r.note, r.code && `Your invite code: ${r.code}`, r.url && `Pick a time that works: ${r.url}`].filter(Boolean);
-  const html = await render(<YesEmail who={r.who} note={r.note} code={r.code} url={r.url} {...links(env, r.k)} />);
+  const contact = r.replyTo ? `Reply to this email to reach ${r.who}.` : r.shared ? `${r.who} can now see your email and may write to you.` : null;
+  const parts = [`${r.who} said yes to your knock.`, r.note, r.code && `Your invite code: ${r.code}`, r.url && `${r.kind === "join" ? "Join here" : "Pick a time that works"}: ${r.url}`, contact].filter(Boolean);
+  const html = await render(<YesEmail who={r.who} note={r.note} code={r.code} url={r.url} join={r.kind === "join"} contact={contact} {...links(env, r.k)} />);
   const res = await fetcher("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: env.EMAIL_FROM, to: r.to, html, subject: `${r.who} said yes`, text: parts.join("\n\n") + talk(env) + ownDoor(env, r.k) }),
+    body: JSON.stringify({ from: env.EMAIL_FROM, to: r.to, ...(r.replyTo && { reply_to: r.replyTo }), html, subject: `${r.who} said yes`, text: parts.join("\n\n") + talk(env) + ownDoor(env, r.k) }),
   });
   if (!res.ok) throw new Error(`email provider ${res.status}`);
   return "sent";

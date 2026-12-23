@@ -303,7 +303,7 @@ const App = () => {
     const r = await api.inbox[":id"].answer.$post({ param: { id: card.id }, json: { answer: a, reason: d?.reason, note: d?.note.trim() || undefined } }).catch(() => null);
     if (r?.ok) {
       const { code } = (await r.json()) as { code?: string };
-      if (code === "empty") toast.warning("That door is out of invite codes. The sender gets your booking link instead.", { duration: 10_000, action: { label: "Add codes", onClick: () => navigate("/app/settings") } });
+      if (code === "empty") toast.warning("That door is out of invite codes. This Yes goes without one.", { duration: 10_000, action: { label: "Add codes", onClick: () => navigate("/app/settings") } });
       if (a === "yes") void loadPools();
       const st = streak.current;
       st.t0 ||= started;
@@ -313,7 +313,7 @@ const App = () => {
         else streak.current = { n: 0, t0: 0 };
       }
       undo.current = pushUndo(undo.current, { card, index: i, a }, Date.now());
-      toast(`Answered ${LABEL[a]}`, { id: "undo", duration: UNDO_MS, action: { label: "Undo", onClick: () => void undoLast() } });
+      toast(`Answered ${LABEL[a]}`, { description: a === "yes" && card.shares ? "Their email shows in History in a few seconds." : undefined, id: "undo", duration: UNDO_MS, action: { label: "Undo", onClick: () => void undoLast() } });
       return;
     }
     answered.current.delete(card.id);
@@ -398,6 +398,7 @@ const App = () => {
   const openDoors = doors?.filter((d) => d.open) ?? [];
   const share = openDoors.find((d) => !d.profile) ?? openDoors[0];
   const hasCode = !!card && pools.some((p) => p.free > 0 && (p.slug === "profile" ? "Your door" : p.slug) === card.door);
+  const hasJoin = !!card && pools.some((p) => !!p.join && p.slug === card.door);
   useEffect(() => {
     document.title = news > 0 ? `(${news}) Doorbell` : "Doorbell";
     if (news === 0) return;
@@ -507,8 +508,8 @@ const App = () => {
             );
           })}
         </div>
-        {booking === "" && !hasCode && !draft.note.trim() && (
-          <p className="mt-3 text-sm text-muted-foreground">A Yes has no next step for the sender yet. <a href="/app/settings" onClick={go("/app/settings")}>Add a booking link</a> or write a message.</p>
+        {!card.shares && booking === "" && !hasCode && !hasJoin && !account?.share && (
+          <p className="mt-3 text-sm text-muted-foreground">This knock came before emails were shared, so a Yes leads nowhere yet. <a href="/app/settings" onClick={go("/app/settings")}>Add a booking link or share your email</a>. Links and emails typed in a message are removed.</p>
         )}
         <Collapsible open={extra} onOpenChange={setExtra} className="mt-2">
           <div className="flex flex-wrap items-center justify-between gap-x-2">

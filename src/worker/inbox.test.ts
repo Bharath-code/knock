@@ -116,7 +116,7 @@ test("yes job carries the booking link and is skipped after undo or a re-answer"
   expect(await setBooking(db, owner, "https://cal.com/akash/15")).toBe(true);
   expect(await getBooking(db, owner)).toBe("https://cal.com/akash/15");
   await answerKnock(db, owner, "high", { answer: "yes", note: "Happy to chat" }, now);
-  expect(await yesJob(db, owner, "high", now)).toEqual({ type: "yes", to: "c@x", note: "Happy to chat", url: "https://cal.com/akash/15", knockId: "high", at: now });
+  expect(await yesJob(db, owner, "high", now)).toEqual({ type: "yes", to: "c@x", note: "Happy to chat", url: "https://cal.com/akash/15", kind: "booking", replyTo: null, shared: false, knockId: "high", at: now });
   expect(await stillYes(db, "high", now)).toBe(true);
   await undoKnock(db, owner, "high", now + 1_000);
   expect(await stillYes(db, "high", now)).toBe(false);
@@ -149,10 +149,10 @@ test("uploading dedupes per door and the pool status reports counts only", async
   seed(sqlite, Date.now());
   expect(await addCodes(db, KEY, "d", "o", ["AAAA1", "BBBB2"])).toEqual({ added: 2, skipped: 0 });
   expect(await addCodes(db, KEY, "d", "o", ["BBBB2", "CCCC3"])).toEqual({ added: 1, skipped: 1 });
-  expect(await pools(db, owner)).toEqual([{ doorId: "d", slug: "profile", free: 3, total: 3 }]);
+  expect(await pools(db, owner)).toEqual([{ doorId: "d", slug: "profile", free: 3, total: 3, join: null }]);
   sqlite.run("INSERT INTO doors (id,org_id,owner_user_id,slug,kind,template,fields_json,created_at) VALUES ('e','o','u','empty','post','beta','[]',2)");
   const p = await pools(db, owner);
-  expect(p.find((x) => x.doorId === "e")).toEqual({ doorId: "e", slug: "empty", free: 0, total: 0 });
+  expect(p.find((x) => x.doorId === "e")).toEqual({ doorId: "e", slug: "empty", free: 0, total: 0, join: null });
   expect(JSON.stringify(p)).not.toMatch(/AAAA1|code_enc/);
   expect(sqlite.query("SELECT code_enc FROM codes").all().some((r) => JSON.stringify(r).includes("AAAA1"))).toBe(false);
 });

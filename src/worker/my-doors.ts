@@ -1,3 +1,4 @@
+import { REVEAL_MS } from "../shared/booking";
 import { answerRate, titleLine } from "../shared/door";
 import type { HistoryRow, MyDoor } from "../shared/inbox";
 import type { OwnerUser } from "./inbox";
@@ -41,20 +42,21 @@ export const setDoorOpen = async (db: D1Database, o: OwnerUser, doorId: string, 
 export const HISTORY_MAX = 200;
 
 // ponytail: newest 200, no paging; knocks are purged after 90 days, so add a cursor when an owner outgrows it
-export const listHistory = async (db: D1Database, o: OwnerUser): Promise<HistoryRow[]> => {
+export const listHistory = async (db: D1Database, o: OwnerUser, now = Date.now()): Promise<HistoryRow[]> => {
   const { results } = await db
     .prepare(
-      `SELECT k.id, d.slug, d.kind, k.answers_json, x.answer, x.note, x.at
-       FROM knocks k JOIN doors d ON d.id = k.door_id
+      `SELECT k.id, d.slug, d.kind, k.answers_json, x.answer, x.note, x.at,
+              CASE WHEN x.answer = 'yes' AND x.at <= ?2 AND k.share_email_at IS NOT NULL THEN p.email END AS email
+       FROM knocks k JOIN doors d ON d.id = k.door_id JOIN people p ON p.id = k.person_id
        JOIN decisions x ON x.id = (SELECT id FROM decisions WHERE knock_id = k.id ORDER BY at DESC LIMIT 1)
        WHERE d.owner_user_id = ?1 AND k.status IN ('answered', 'expired')
        ORDER BY x.at DESC, k.id LIMIT ${HISTORY_MAX}`,
     )
-    .bind(o.userId)
-    .all<{ id: string; slug: string; kind: string; answers_json: string; answer: HistoryRow["answer"]; note: string | null; at: number }>();
+    .bind(o.userId, now - REVEAL_MS)
+    .all<{ id: string; slug: string; kind: string; answers_json: string; answer: HistoryRow["answer"]; note: string | null; at: number; email: string | null }>();
   return results.map((r) => {
     let message = "";
     try { message = (JSON.parse(r.answers_json) as { message?: string }).message ?? ""; } catch { /* unreadable answers: show the row without its text */ }
-    return { id: r.id, door: r.kind === "profile" ? "Your door" : r.slug, message, answer: r.answer, note: r.note, at: r.at };
+    return { id: r.id, door: r.kind === "profile" ? "Your door" : r.slug, message, answer: r.answer, note: r.note, at: r.at, ...(r.email ? { email: r.email } : {}) };
   });
 };

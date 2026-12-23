@@ -137,7 +137,7 @@ export const PassConfirmPage = ({ token, view, done, error }: { token: string; v
           <p role="alert" class={`mt-6 ${alert}`}>{view.expired ? PASS_ERROR.expired : PASS_ERROR.closed}</p>
         ) : (
           <>
-            <p class="mt-3 text-muted-foreground">Nothing is shared until you tap. Sending gives {view.toName} the message and answers you wrote in your original knock.</p>
+            <p class="mt-3 text-muted-foreground">Nothing is shared until you tap. Sending gives {view.toName} the message and answers you wrote in your original knock. If they answer Yes, they also get your email address.</p>
             <form method="post" action={`/p/${token}`} class="mt-8">
               <button class={button}>Send my knock to {view.toName}</button>
             </form>

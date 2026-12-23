@@ -51,6 +51,8 @@ const doorOf = (k: K) => ({ referral: "seed-d-referral", beta: "seed-d-beta" })[
 const days = { referral: 7, beta: 3 };
 const tokens: string[] = [];
 
+sql.push(`UPDATE doors SET yes_action_json = '{"type":"join","url":"https://testflight.apple.com/join/seedDEMO1"}' WHERE id = 'seed-d-referral';`);
+
 for (const k of knocks) {
   const id = `seed-k${k.n}`;
   const token = `5eed${String(k.n).padStart(28, "0")}`;
@@ -61,11 +63,11 @@ for (const k of knocks) {
     row("knocks", {
       id, org_id: "seed-org", door_id: doorOf(k), person_id: `seed-s${k.n}`,
       answers_json: JSON.stringify({ message: `Seed message ${k.n}: 5 yrs in Go, built git-scope (100+ stars). Could we talk this week?`, answers: [{ q: "Q1", a: "Go" }, { q: "Q2", a: "https://github.com/example" }, { q: "Q3", a: "Shipped services" }] }),
-      fit: k.fit, status: k.answer ? "answered" : "new", token_hash: sha(token), consent_at: at, source: k.n % 2 ? "bio" : "reply",
+      fit: k.fit, share_email_at: at, status: k.answer ? "answered" : "new", token_hash: sha(token), consent_at: at, source: k.n % 2 ? "bio" : "reply",
       created_at: at, seen_at: k.seen ? at + H / 2 : null, answered_at: k.answer ? at + H : null, expires_at: at + days[k.door as keyof typeof days] * 24 * H,
     }),
   );
-  if (k.answer) sql.push(row("decisions", { id: `seed-dec${k.n}`, org_id: "seed-org", knock_id: id, actor_user_id: "seed-user", answer: k.answer, at: at + H }));
+  if (k.answer) sql.push(row("decisions", { id: `seed-dec${k.n}`, org_id: "seed-org", knock_id: id, actor_user_id: "seed-user", answer: k.answer, note: k.answer === "yes" ? "Your scope tool is close to what we need. Join the beta and tell us what breaks." : null, at: at + H }));
 }
 sql.push(
   row("door_stats", { door_id: "seed-d-referral", org_id: "seed-org", knocks_total: 6, answered_in_window: 4, outcomes_total: 0, passes_out: 0, updated_at: now }),

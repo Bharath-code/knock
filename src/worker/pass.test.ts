@@ -81,6 +81,7 @@ test("nothing reaches the new door until the one tap; confirm creates one linked
   expect(calls()).toBe(1);
   expect(count("SELECT COUNT(*) n FROM knocks WHERE door_id = 'e' AND person_id = 's1'")).toBe(1);
   expect(sqlite.query("SELECT source, passed_from_knock_id AS f FROM knocks WHERE door_id = 'e' AND person_id = 's1'").get()).toEqual({ source: "pass", f: "k1" });
+  expect(sqlite.query("SELECT share_email_at IS NOT NULL AS shares FROM knocks WHERE door_id = 'e' AND person_id = 's1'").get()).toEqual({ shares: 1 });
   const p = sqlite.query("SELECT status, sender_consent_at AS c, new_knock_id AS n FROM passes").get() as { status: string; c: number; n: string };
   expect(p.status).toBe("accepted");
   expect(p.c).toBe(now);

@@ -98,16 +98,20 @@ export const unsubscribe = async (db: D1Database, token: string, now = Date.now(
 export const tokenValid = async (db: D1Database, token: string) =>
   /^[0-9a-f]{32}$/.test(token) && !!(await db.prepare("SELECT 1 AS ok FROM notification_prefs WHERE unsub_token = ?1").bind(token).first());
 
-export const setPrefs = async (db: D1Database, personId: string, p: { tz?: string; digest?: boolean; alerts?: boolean }) => {
+export const setPrefs = async (db: D1Database, personId: string, p: { tz?: string; digest?: boolean; alerts?: boolean; share?: boolean }) => {
   await ensurePrefs(db, personId);
   if (p.tz !== undefined) await db.prepare("UPDATE notification_prefs SET tz = ?2 WHERE person_id = ?1").bind(personId, p.tz).run();
   if (p.alerts !== undefined) await db.prepare("UPDATE notification_prefs SET knock_alerts = ?2 WHERE person_id = ?1").bind(personId, p.alerts ? 1 : 0).run();
+  if (p.share !== undefined) await db.prepare("UPDATE notification_prefs SET share_email = ?2 WHERE person_id = ?1").bind(personId, p.share ? 1 : 0).run();
   if (p.digest !== undefined)
     await db.prepare("UPDATE notification_prefs SET digests = ?2, unsubscribed_at = CASE WHEN ?2 = 1 THEN NULL ELSE COALESCE(unsubscribed_at, ?3) END WHERE person_id = ?1").bind(personId, p.digest ? 1 : 0, Date.now()).run();
 };
 
 export const alertsOn = async (db: D1Database, personId: string) =>
   (await db.prepare("SELECT knock_alerts AS on_ FROM notification_prefs WHERE person_id = ?1").bind(personId).first<{ on_: number }>())?.on_ !== 0;
+
+export const shareOn = async (db: D1Database, personId: string) =>
+  (await db.prepare("SELECT share_email AS on_ FROM notification_prefs WHERE person_id = ?1").bind(personId).first<{ on_: number }>())?.on_ === 1;
 
 export const digestOn = async (db: D1Database, personId: string) => {
   const r = await db.prepare("SELECT digests, unsubscribed_at FROM notification_prefs WHERE person_id = ?1").bind(personId).first<{ digests: number; unsubscribed_at: number | null }>();
