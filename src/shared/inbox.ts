@@ -36,6 +36,8 @@ export type InboxCard = {
   createdAt: number;
   expiresAt: number;
   passedBy?: string;
+  // Whether a Yes hands the owner this sender's email. The address itself never travels with a card.
+  shares: boolean;
 };
 
 export type MyDoor = {
@@ -43,7 +45,7 @@ export type MyDoor = {
   total: number; waiting: number; rate: number | null; hours: number | null;
   optin: boolean; listed: boolean; pct: number | null; shown: boolean;
 };
-export type HistoryRow = { id: string; door: string; message: string; answer: InboxAnswer | "pass" | "expired"; note: string | null; at: number };
+export type HistoryRow = { id: string; door: string; message: string; answer: InboxAnswer | "pass" | "expired"; note: string | null; at: number; email?: string };
 
 // Swipe right = Yes, left = No, up = Not now. Returns null for a small or ambiguous drag.
 export const swipeAnswer = (dx: number, dy: number, min = 80): InboxAnswer | null => {

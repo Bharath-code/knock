@@ -12,7 +12,7 @@ import { Spinner } from "./ui/spinner";
 import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 
-export type Account = { email: string | null; handle: string | null; digest: boolean; alerts: boolean };
+export type Account = { email: string | null; handle: string | null; digest: boolean; alerts: boolean; share: boolean };
 type Props = {
   account: Account | null; setAccount: (f: (a: Account | null) => Account | null) => void;
   booking: string | null; setBooking: (s: string) => void;
@@ -26,14 +26,19 @@ export const Settings = ({ account, setAccount, booking, setBooking, pools, load
   const [picked, setPicked] = useState("");
   const [codeText, setCodeText] = useState("");
   const poolDoor = picked || pools[0]?.doorId || "";
+  const posts = pools.filter((p) => p.slug !== "profile");
+  const [joinPick, setJoinPick] = useState("");
+  const [joinIn, setJoinIn] = useState<string | null>(null);
+  const joinDoor = posts.find((p) => p.doorId === joinPick) ?? posts[0];
+  const join = joinIn ?? joinDoor?.join ?? "";
   useEffect(() => { if (booking !== null) setLink(booking); }, [booking]);
   const wait = (k: string) => (busy === k ? <Spinner /> : null);
 
-  const setPref = (k: "alerts" | "digest", on: boolean) => run(k, async () => {
+  const setPref = (k: "alerts" | "digest" | "share", on: boolean) => run(k, async () => {
     const r = await api.inbox.prefs.$put({ json: { [k]: on } }).catch(() => null);
     if (!r?.ok) return fail("Couldn't save that setting. Try again.");
     setAccount((a) => a && { ...a, [k]: on });
-    toast.success(k === "alerts" ? (on ? "New-knock emails on." : "New-knock emails off.") : on ? "Daily digest on. It arrives around 8:00 your time on days with new knocks." : "Daily digest off.");
+    toast.success(k === "share" ? (on ? "People you say Yes to get your email." : "Your email stays private.") : k === "alerts" ? (on ? "New-knock emails on." : "New-knock emails off.") : on ? "Daily digest on. It arrives around 8:00 your time on days with new knocks." : "Daily digest off.");
   });
   const sendEmail = () => run("email", async () => {
     const r = await api.inbox.email.$post({ json: { email: emailIn } }).catch(() => null);
@@ -51,6 +56,13 @@ export const Settings = ({ account, setAccount, booking, setBooking, pools, load
     const url = (await r.json()).url ?? "";
     setBooking(url);
     toast.success(url ? "Booking link saved. Senders you say Yes to will get it." : "Booking link removed.");
+  });
+  const saveJoin = () => run("join", async () => {
+    const r = await api.inbox.join.$put({ json: { doorId: joinDoor!.doorId, url: join } }).catch(() => null);
+    if (!r?.ok) return fail(await errorOf(r, "Couldn't save your join link."));
+    await loadPools();
+    setJoinIn(null);
+    toast.success(join.trim() ? "Join link saved. People you say Yes to on this door get it." : "Join link removed.");
   });
   const addCodes = () => run("codes", async () => {
     const r = await api.inbox.codes.$post({ json: { doorId: poolDoor, text: codeText } }).catch(() => null);
@@ -73,6 +85,7 @@ export const Settings = ({ account, setAccount, booking, setBooking, pools, load
               {([
                 ["alerts", "New-knock email", "Within a few minutes of a knock you haven't seen, at most one an hour."],
                 ["digest", "Daily digest", "One email around 8:00 your time on days with new knocks, and a weekly count on Mondays."],
+                ["share", "Share my email on Yes", "People you say Yes to can reply to you directly. You see theirs either way, for knocks that agreed to it. Turning this on also shows it on the status page of people you already said Yes to."],
               ] as const).map(([k, title, desc]) => (
                 <div key={k} className="flex items-start justify-between gap-4 border-t pt-4">
                   <div>
@@ -123,6 +136,22 @@ export const Settings = ({ account, setAccount, booking, setBooking, pools, load
               </Field>
               <Button variant="outline" disabled={!codeText.trim() || busy === "codes"} onClick={() => void addCodes()}>{wait("codes")}Add codes</Button>
             </>
+          )}
+        </Section>
+
+        <Section title="Join link" desc="For a beta or a group. Sent with every Yes on that door, instead of your booking link.">
+          {!joinDoor ? <p className="text-sm text-muted-foreground">No open post doors. <a href="/new">Make a door</a></p> : (
+            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveJoin(); }}>
+              <Field id="join-door" label="Door">
+                <NativeSelect id="join-door" value={joinDoor.doorId} onChange={(e) => { setJoinPick(e.target.value); setJoinIn(null); }} className="w-full">
+                  {posts.map((p) => <NativeSelectOption key={p.doorId} value={p.doorId}>{p.slug}</NativeSelectOption>)}
+                </NativeSelect>
+              </Field>
+              <Field id="join" label="TestFlight, Google Play or Google Groups link">
+                <Input id="join" type="url" value={join} maxLength={300} placeholder="https://testflight.apple.com/join/…" onChange={(e) => setJoinIn(e.target.value)} />
+              </Field>
+              <Button type="submit" variant="outline" disabled={busy === "join" || join === (joinDoor.join ?? "")}>{wait("join")}Save link</Button>
+            </form>
           )}
         </Section>
 

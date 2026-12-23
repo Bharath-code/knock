@@ -1,4 +1,5 @@
 import type { Pool, YesCode } from "../shared/codes";
+import { readLink } from "./booking";
 import { randomHex } from "./doors";
 import type { OwnerUser } from "./inbox";
 
@@ -38,18 +39,21 @@ export const addCodes = async (db: D1Database, key: string, doorId: string, orgI
   return { added, skipped: codes.length - added };
 };
 
-// Counts only. Codes themselves never leave the database except in the assigned sender's email.
+// Counts only. A code leaves the database only for its assigned sender: their email and status page.
 export const pools = async (db: D1Database, o: OwnerUser): Promise<Pool[]> =>
   (
     await db
       .prepare(
-        `SELECT d.id AS doorId, d.slug, COALESCE(SUM(c.id IS NOT NULL AND c.assigned_at IS NULL), 0) AS free, COUNT(c.id) AS total
+        `SELECT d.id AS doorId, d.slug, d.yes_action_json AS action, COALESCE(SUM(c.id IS NOT NULL AND c.assigned_at IS NULL), 0) AS free, COUNT(c.id) AS total
          FROM doors d LEFT JOIN codes c ON c.door_id = d.id
          WHERE d.owner_user_id = ?1 AND d.status = 'open' GROUP BY d.id ORDER BY d.created_at`,
       )
       .bind(o.userId)
-      .all<Pool>()
-  ).results;
+      .all<Omit<Pool, "join"> & { action: string | null }>()
+  ).results.map(({ action, ...p }) => {
+    const link = readLink(action);
+    return { ...p, join: link?.kind === "join" ? link.url : null };
+  });
 
 export const yesCode = async (db: D1Database, knockId: string): Promise<YesCode> => {
   const r = await db

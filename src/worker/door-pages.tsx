@@ -315,13 +315,13 @@ export const NotFoundDoor = () => (
   </Shell>
 );
 
-export const StatusPage = ({ s, link, token }: { s: Status; link: string; token: string }) => (
+export const StatusPage = ({ s, link, token, code }: { s: Status; link: string; token: string; code?: string | null }) => (
   <Shell title="Your knock | Doorbell" description="Status of your knock." head={<meta name="robots" content="noindex, nofollow" />} poweredBy={{ from: "status", k: s.id }}>
-    <StatusBody s={s} link={link} />
+    <StatusBody s={s} link={link} code={code} />
     <details class="group mt-10 border-t pt-6">
       <summary class="cursor-pointer text-sm text-muted-foreground transition-colors hover:text-foreground">Delete my knock</summary>
       <div class={`mt-4 p-5 ${card}`}>
-        <p class="text-sm">This permanently deletes your message, your answers and your email from this knock. {s.answer ? "" : `${s.who} will no longer see it. `}It can't be undone.</p>
+        <p class="text-sm">This permanently deletes your message, your answers and your email from this knock. {s.answer ? "" : `${s.who} will no longer see it. `}{s.answer === "yes" && s.result?.shared ? `${s.who} may already have your email. ` : ""}It can't be undone.</p>
         <form method="post" action={`/k/${token}/delete`} class="mt-4">
           <button class={btn({ variant: "destructive" })}>Delete permanently</button>
         </form>
@@ -352,8 +352,8 @@ export const PrivacyPage = () => (
     <section class="mt-10 space-y-3">
       <h2 class="text-xl">What we store</h2>
       <ul class="list-disc space-y-2 pl-5 text-muted-foreground">
-        <li><span class="text-foreground">If you knock:</span> your email, your answers, your message, any proof link you add, and when you agreed to send it.</li>
-        <li><span class="text-foreground">If you make a door:</span> your handle, your name if you give one, the post you paste, your email if you add one, and the answers you send.</li>
+        <li><span class="text-foreground">If you knock:</span> your email, your answers, your message, any proof link you add, and when you agreed to send it. Your email goes to the door owner only if they answer Yes.</li>
+        <li><span class="text-foreground">If you make a door:</span> your handle, your name if you give one, the post you paste, your email if you add one, and the answers you send. If you turn on sharing in Settings, people you answer Yes get your email.</li>
         <li><span class="text-foreground">To stop abuse:</span> your IP address, used as a rate-limit key and removed after about a day.</li>
       </ul>
       <p class="text-sm text-muted-foreground">Status links, sign-in links and sessions are stored only as hashes.</p>

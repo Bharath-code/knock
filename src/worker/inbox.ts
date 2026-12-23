@@ -19,14 +19,14 @@ export const ownerUser = async (db: D1Database, token: string | undefined, now =
 
 type Row = {
   id: string; slug: string; kind: string; template: string; answers_json: string; proof_url: string | null; fit: number | null;
-  spam: number; used_rewrite: number; created_at: number; expires_at: number; evidence_json: string | null; passed_by: string | null;
+  spam: number; used_rewrite: number; created_at: number; expires_at: number; share_email_at: number | null; evidence_json: string | null; passed_by: string | null;
 };
 
 // Best fit first, unscored last, then oldest first because the oldest expire first.
 export const listInbox = async (db: D1Database, o: OwnerUser, now = Date.now()): Promise<InboxCard[]> => {
   const { results } = await db
     .prepare(
-      `SELECT k.id, d.slug, d.kind, d.template, k.answers_json, k.proof_url, k.fit, k.spam, k.used_rewrite, k.created_at, k.expires_at, k.evidence_json,
+      `SELECT k.id, d.slug, d.kind, d.template, k.answers_json, k.proof_url, k.fit, k.spam, k.used_rewrite, k.created_at, k.expires_at, k.evidence_json, k.share_email_at,
               (SELECT COALESCE(NULLIF(pp.display_name, ''), '@' || pp.handle) FROM knocks pk JOIN doors pd ON pd.id = pk.door_id JOIN users pu ON pu.id = pd.owner_user_id JOIN people pp ON pp.id = pu.person_id WHERE pk.id = k.passed_from_knock_id) AS passed_by
        FROM knocks k JOIN doors d ON d.id = k.door_id
        WHERE d.owner_user_id = ?1 AND k.status IN ('new', 'seen') AND k.expires_at > ?2
@@ -41,7 +41,7 @@ export const listInbox = async (db: D1Database, o: OwnerUser, now = Date.now()):
     const chips = groundChips(stored, [body.message ?? "", ...(body.answers ?? []).map((a) => a.a), r.proof_url ?? ""]);
     return {
       chips, id: r.id, door: r.kind === "profile" ? "Your door" : r.slug, template: r.template, message: body.message ?? "", answers: body.answers ?? [],
-      proof: r.proof_url, fit: r.fit, spam: r.spam === 1, rewrote: r.used_rewrite === 1, createdAt: r.created_at, expiresAt: r.expires_at, ...(r.passed_by ? { passedBy: r.passed_by } : {}),
+      proof: r.proof_url, fit: r.fit, spam: r.spam === 1, rewrote: r.used_rewrite === 1, createdAt: r.created_at, expiresAt: r.expires_at, shares: r.share_email_at != null, ...(r.passed_by ? { passedBy: r.passed_by } : {}),
     };
   });
 };

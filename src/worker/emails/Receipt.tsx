@@ -5,6 +5,6 @@ export const Receipt = ({ who, days, link, ...l }: { who: string; days: number; 
     <H>Your knock was delivered to {who}.</H>
     <P>They have promised an answer within {days} days. Follow it here:</P>
     <Cta href={link}>Follow your knock</Cta>
-    <P muted>Keep this link private. Anyone with it can see the status.</P>
+    <P muted>Keep this link private. Anyone with it can see the status and the answer.</P>
   </Layout>
 );

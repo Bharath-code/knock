@@ -151,7 +151,7 @@ export const confirmPass = async (env: Pick<Env, "DB" | "DOOR">, token: string, 
     const result = await env.DOOR.getByName(r.toDoor).knock(
       {
         orgId: r.org, doorId: r.toDoor, windowDays: r.days, email: r.email, key: emailKey(r.email), message,
-        answers: body.answers ?? [], proof: r.proof ?? "", source: "pass", passedFrom: r.from,
+        answers: body.answers ?? [], proof: r.proof ?? "", source: "pass", passedFrom: r.from, shareEmail: true,
       },
       ip,
     );

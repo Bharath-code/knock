@@ -50,8 +50,9 @@ export const KnockFormView = ({ door, siteKey, source, form = {} }: { door: Door
       </div>
       <label class="flex cursor-pointer items-start gap-3 text-sm text-muted-foreground">
         <input type="checkbox" name="consent" required class="mt-0.5 size-5 shrink-0 cursor-pointer" />
-        <span>I agree that {door.name || `@${door.handle}`} and Doorbell may store this message and email to deliver and answer it. <a href="/privacy">How we handle it</a>.</span>
+        <span>I agree that {door.name || `@${door.handle}`} and Doorbell may store this message and email to deliver and answer it, and that if the answer is Yes, {door.name || `@${door.handle}`} gets my email address. <a href="/privacy">How we handle it</a>.</span>
       </label>
+      <input type="hidden" name="share" value="1" />
       {siteKey && <div class="cf-turnstile" data-sitekey={siteKey} data-action="knock" />}
       <button type="submit" class={`${button({ variant: "default", size: "lg" })} w-full sm:w-auto`}>Send knock</button>
     </form>
@@ -60,6 +61,7 @@ export const KnockFormView = ({ door, siteKey, source, form = {} }: { door: Door
   </section>
 );
 
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const when = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
 type StepState = "done" | "now" | "todo";
@@ -81,16 +83,35 @@ const Step = ({ state, tone = "yes", label, at, hint }: { state: StepState; tone
 const TONE_FILL: Record<Tone, string> = { yes: "bg-yes", later: "bg-later", no: "bg-destructive", maybe: "bg-maybe", brand: "bg-primary", neutral: "bg-muted-foreground" };
 const ANSWER_TONE: Record<string, Tone> = { yes: "yes", later: "later", no: "no", expired: "neutral" };
 
-export const StatusBody = ({ s, link }: { s: Status; link: string }) => {
+// What the answer hands over. Rendered only once s.result exists, which is after Undo has closed.
+const Result = ({ s, code }: { s: Status; code?: string | null }) => {
+  const x = s.result!;
+  const yes = s.answer === "yes";
+  if (!yes && !x.note && !x.retryAt) return null;
+  return (
+    <section class={`mt-6 space-y-4 p-5 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500 ${card}`} aria-label="The answer">
+      {x.note && <p class="font-display text-xl whitespace-pre-line break-words">{x.note}</p>}
+      {code && <p>Your invite code: <strong class="break-all">{code}</strong></p>}
+      {x.url && <a href={x.url} rel="noreferrer noopener" class={`w-full sm:w-auto ${button({ variant: "default", size: "lg" })}`}>{x.kind === "join" ? "Join" : "Pick a time"}</a>}
+      {x.email && <p>Write to {s.who}: <a href={`mailto:${x.email}`} class="break-all">{x.email}</a></p>}
+      {yes && x.shared && <p class="text-sm text-muted-foreground">{s.who} can now see your email and may write to you.</p>}
+      {yes && !x.url && !code && !x.email && !x.shared && <p class="text-sm text-muted-foreground">{s.who} did not add a way to reach them. Check your email for anything they send.</p>}
+      {x.retryAt && <p class="text-sm text-muted-foreground">You can knock again from {day(x.retryAt)}. We will email you then.</p>}
+    </section>
+  );
+};
+
+export const StatusBody = ({ s, link, code }: { s: Status; link: string; code?: string | null }) => {
   const closed = s.answeredAt !== null || s.answer === "expired";
   const seen = s.seenAt !== null;
   const tone: Tone = s.answer ? (ANSWER_TONE[s.answer] ?? "neutral") : seen ? "maybe" : "neutral";
-  const headline = s.answer ? (ANSWER_LABEL[s.answer] ?? s.answer) : seen ? "Seen, answer on the way" : "Delivered";
+  const headline = s.answer ? (ANSWER_LABEL[s.answer] ?? s.answer) : seen ? "Seen" : "Delivered";
   return (
   <>
     <span class={pill(tone)}><span class={dot(tone)} />{headline}</span>
-    <h1 class="mt-4 text-3xl">Your knock</h1>
+    <h1 class="mt-4 text-3xl">{s.result && s.answer === "yes" ? `${s.who} said yes.` : "Your knock"}</h1>
     <p class="mt-3 text-lg text-muted-foreground">To {s.who}: {s.title}</p>
+    {s.result ? <Result s={s} code={code} /> : s.answer === "yes" && <p class="mt-4 text-sm text-muted-foreground">The details appear in a few seconds. Reload this page.</p>}
     <ol class={`mt-8 p-5 sm:p-6 ${card}`}>
       <Step state="done" label="Delivered" at={s.createdAt} />
       <Step state={seen ? "done" : "now"} label="Seen" at={s.seenAt} hint="Not seen yet" />
@@ -102,6 +123,12 @@ export const StatusBody = ({ s, link }: { s: Status; link: string }) => {
         hint={`You will hear back by ${when(s.expiresAt)}`}
       />
     </ol>
+    {s.message && (
+      <div class={`mt-6 p-5 ${card}`}>
+        <p class="text-sm font-medium">You wrote</p>
+        <p class="mt-1 text-sm whitespace-pre-line break-words text-muted-foreground">{s.message}</p>
+      </div>
+    )}
     <p class="mt-4 text-sm text-muted-foreground">Keep this link private: <span class="break-all font-mono">{link}</span></p>
   </>
   );

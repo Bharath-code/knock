@@ -22,19 +22,19 @@ import { listDoors, listHistory, setDoorOpen } from "./my-doors";
 import { runSteps } from "./steps";
 import { weeklyJobs, type WeeklyJob } from "./weekly";
 import { confirmPass, offerPass, PASS_REFUSAL, passView, stillPassed, type PassJob } from "./pass";
-import { alertsOn, digestJobs, digestOn, setPrefs, tokenValid, unsubscribe, validTz, type DigestJob } from "./digest";
+import { alertsOn, shareOn, digestJobs, digestOn, setPrefs, tokenValid, unsubscribe, validTz, type DigestJob } from "./digest";
 import { checkinView, dueCheckins, recordOutcome, type CheckinJob } from "./checkin";
 import { dueReminders, REMIND_MS, type ReminderJob } from "./reminders";
 import { seenJobs, seenOff, stillSeen, type SeenJob } from "./seen";
 import { confirmLink, deviceLabel, peekLink, personOfUser, PLACEHOLDER, pruneAuth, requestLink, SESSION_MS, signOut, signOutEverywhere } from "./auth";
 import { AlertsOffPage, ConfirmPage, OutcomePage, PassConfirmPage, SeenOffPage, SigninPage, UnsubscribePage } from "./auth-pages";
-import { bookingUrl, YES_DELAY_S } from "../shared/booking";
+import { bookingUrl, joinUrl, YES_DELAY_S } from "../shared/booking";
 import { closureMessage } from "../shared/closure";
 import { closeExpired, notifyExpired } from "./expire";
 import { closeJob, knockTemplate, stillAnswered, type CloseJob } from "./closure";
 import { MAX_CODES, parseCodes } from "../shared/codes";
 import { addCodes, codeFor, pools, yesCode } from "./codes";
-import { getBooking, setBooking, stillYes, yesJob, type YesJob } from "./booking";
+import { getBooking, setBooking, setJoin, stillYes, yesJob, type YesJob } from "./booking";
 import { getStatus } from "./knocks";
 import { asSource, emailKey, knockSchema } from "../shared/knock";
 import { cleanPage, feedbackSchema, listFeedback, markReviewed, saveFeedback } from "./feedback";
@@ -200,14 +200,15 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
   })
   .get("/account", async (c) => {
     const p = await personOfUser(c.env.DB, c.get("owner").userId);
-    return c.json({ email: p && !p.email.endsWith(PLACEHOLDER) ? p.email : null, handle: p?.handle ?? null, digest: p ? await digestOn(c.env.DB, p.id) : false, alerts: p ? await alertsOn(c.env.DB, p.id) : false });
+    return c.json({ email: p && !p.email.endsWith(PLACEHOLDER) ? p.email : null, handle: p?.handle ?? null, digest: p ? await digestOn(c.env.DB, p.id) : false, alerts: p ? await alertsOn(c.env.DB, p.id) : false, share: p ? await shareOn(c.env.DB, p.id) : false });
   })
   .put("/prefs", async (c) => {
-    const b = (await c.req.json().catch(() => ({}))) as { tz?: unknown; digest?: unknown; alerts?: unknown };
-    if ((b.alerts !== undefined && typeof b.alerts !== "boolean") || (b.tz !== undefined && !validTz(b.tz)) || (b.digest !== undefined && typeof b.digest !== "boolean")) return c.json({ error: "Check the timezone and email settings." }, 400);
+    const b = (await c.req.json().catch(() => ({}))) as { tz?: unknown; digest?: unknown; alerts?: unknown; share?: unknown };
+    if ((b.share !== undefined && typeof b.share !== "boolean") || (b.alerts !== undefined && typeof b.alerts !== "boolean") || (b.tz !== undefined && !validTz(b.tz)) || (b.digest !== undefined && typeof b.digest !== "boolean")) return c.json({ error: "Check the timezone and email settings." }, 400);
     const p = await personOfUser(c.env.DB, c.get("owner").userId);
     if (!p) return c.json({ error: "That account no longer exists." }, 404);
-    await setPrefs(c.env.DB, p.id, { tz: b.tz as string | undefined, digest: b.digest as boolean | undefined, alerts: b.alerts as boolean | undefined });
+    await setPrefs(c.env.DB, p.id, { tz: b.tz as string | undefined, digest: b.digest as boolean | undefined, alerts: b.alerts as boolean | undefined, share: b.share as boolean | undefined });
+    if (b.share !== undefined) await logAudit(c.env.DB, c.get("owner"), "settings.share_email", b.share ? "on" : "off");
     if (b.alerts !== undefined) await logAudit(c.env.DB, c.get("owner"), "settings.alerts", b.alerts ? "on" : "off");
     if (b.digest !== undefined) await logAudit(c.env.DB, c.get("owner"), "settings.digest", b.digest ? "on" : "off");
     return c.json({ ok: true, digest: await digestOn(c.env.DB, p.id) });
@@ -244,6 +245,15 @@ const inbox = new Hono<{ Bindings: Secrets; Variables: { owner: OwnerUser } }>()
     if (!blank && !url) return c.json({ error: "Use an https link on cal.com or calendly.com." }, 400);
     await setBooking(c.env.DB, c.get("owner"), url);
     await logAudit(c.env.DB, c.get("owner"), "settings.booking", url ? "set" : "cleared");
+    return c.json({ url });
+  })
+  .put("/join", async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as { doorId?: unknown; url?: unknown };
+    const blank = typeof b.url === "string" && b.url.trim() === "";
+    const url = blank ? null : joinUrl(b.url);
+    if (!blank && !url) return c.json({ error: "Use an https link on testflight.apple.com, play.google.com or groups.google.com." }, 400);
+    if (typeof b.doorId !== "string" || !(await setJoin(c.env.DB, c.get("owner"), b.doorId, url))) return c.json({ error: "Pick one of your post doors." }, 404);
+    await logAudit(c.env.DB, c.get("owner"), "settings.join_link", url ? "set" : "cleared");
     return c.json({ url });
   })
   .get("/doors", async (c) => c.json(await ownerDoorIds(c.env.DB, c.get("owner"))))
@@ -591,6 +601,8 @@ const app = new Hono<AppEnv>()
       {
         orgId: door.orgId, doorId: door.id, windowDays: door.windowDays, email: k.email, key: emailKey(k.email),
         message: k.message, answers: door.fields.map((q, i) => ({ q, a: k.answers[i]! })), proof: k.proof, source,
+        // Set by the checkbox's own hidden field, so a form rendered with the old wording never counts.
+        shareEmail: one("share") === "1",
       },
       ipKey(clientIp(c.req.raw)),
     );
@@ -669,7 +681,9 @@ const app = new Hono<AppEnv>()
     c.header("referrer-policy", "no-referrer");
     const status = /^[0-9a-f]{32}$/.test(token) ? await getStatus(c.env.DB, token) : null;
     if (!status) return c.html(NotFoundDoor(), 404);
-    return c.html(StatusPage({ s: status, link: new URL(`/k/${token}`, c.req.url).href, token }));
+    // A code that can't be decrypted must not take the whole status page down; the email still carries it.
+    const code = status.result && status.answer === "yes" ? await codeFor(c.env.DB, c.env.CODES_KEY, status.id).catch(() => null) : null;
+    return c.html(StatusPage({ s: status, link: new URL(`/k/${token}`, c.req.url).href, token, code }));
   })
   .get("/d/:handle/:slug?", async (c) => {
     const handle = c.req.param("handle");
