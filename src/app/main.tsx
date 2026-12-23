@@ -3,6 +3,7 @@ import { ArrowRight, Bell, Check, CheckCheck, ChevronDown, CircleUser, Clock, Co
 import { StrictMode, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
+import { stripLinks } from "../shared/links";
 import { closureMessage } from "../shared/closure";
 import { splitAround } from "../shared/chips";
 import { replyLine } from "../shared/door";
@@ -285,7 +286,7 @@ const App = () => {
     if (!entry) return;
     const u = entry.item;
     const r = await api.inbox[":id"].undo.$post({ param: { id: u.card.id } }).catch(() => null);
-    if (r?.ok) { void loadPools(); answered.current.delete(u.card.id); streak.current.n = Math.max(0, streak.current.n - 1); setMoment(null); setCards((cs) => [...cs!.slice(0, u.index), u.card, ...cs!.slice(u.index)]); setI(u.index); }
+    if (r?.ok) { toast.dismiss(`nocode-${u.card.id}`); void loadPools(); answered.current.delete(u.card.id); streak.current.n = Math.max(0, streak.current.n - 1); setMoment(null); setCards((cs) => [...cs!.slice(0, u.index), u.card, ...cs!.slice(u.index)]); setI(u.index); }
     else fail("Too late to undo.");
     const next = rest.at(-1);
     if (next && next.until > Date.now()) toast(`Answered ${LABEL[next.item.a]}`, { id: "undo", duration: next.until - Date.now(), action: { label: "Undo", onClick: () => void undoLast() } });
@@ -303,7 +304,7 @@ const App = () => {
     const r = await api.inbox[":id"].answer.$post({ param: { id: card.id }, json: { answer: a, reason: d?.reason, note: d?.note.trim() || undefined } }).catch(() => null);
     if (r?.ok) {
       const { code } = (await r.json()) as { code?: string };
-      if (code === "empty") toast.warning("That door is out of invite codes. This Yes goes without one.", { duration: 10_000, action: { label: "Add codes", onClick: () => navigate("/app/settings") } });
+      if (code === "empty") toast.warning("That door is out of invite codes. This Yes goes without one.", { id: `nocode-${card.id}`, duration: 10_000, action: { label: "Add codes", onClick: () => navigate("/app/settings") } });
       if (a === "yes") void loadPools();
       const st = streak.current;
       st.t0 ||= started;
@@ -536,6 +537,9 @@ const App = () => {
               <span className="font-mono text-xs text-muted-foreground tabular">{draft.note.length}/{NOTE_MAX}</span>
             </div>
             <Textarea id="note" value={draft.note} maxLength={NOTE_MAX} rows={2} placeholder="Leave empty to send the default" onChange={(e) => setDraft({ note: e.target.value })} />
+            {stripLinks(draft.note).includes("[link removed]") && (
+              <p role="status" className="text-sm break-words text-muted-foreground">Links and email addresses are removed. The sender will read: <span className="text-foreground">{stripLinks(draft.note)}</span></p>
+            )}
             <details className="pt-1 text-sm">
               <summary className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground">See the default messages</summary>
               <dl className="mt-2 space-y-2 text-muted-foreground">

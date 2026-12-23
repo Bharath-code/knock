@@ -30,7 +30,7 @@ test("a Yes shows the sender's email only after Undo has closed, and only with c
   await answerKnock(t.db, O, t.id, { answer: "yes", note: "see https://evil.co" }, NOW);
   expect((await listHistory(t.db, O, NOW + 1))[0]!.email).toBeUndefined();
   expect((await getStatus(t.db, t.token, NOW + 1))!.result).toBeNull();
-  expect((await listHistory(t.db, O, LATER))[0]!.email).toBe("s@x.com");
+  expect((await listHistory(t.db, O, LATER))[0]).toMatchObject({ email: "s@x.com", note: "see [link removed]" });
   expect((await getStatus(t.db, t.token, LATER))!.result).toMatchObject({ note: "see [link removed]", shared: true, email: null });
   expect(await listHistory(t.db, { ...O, userId: "other" }, LATER)).toEqual([]);
 
